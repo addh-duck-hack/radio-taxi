@@ -26,6 +26,26 @@ npm run dev               # API en :3000 y panel en http://localhost:5173
 
 El panel usa un proxy de Vite hacia la API, así que en desarrollo no hace falta configurar CORS.
 
+## Servidor con Docker
+
+```bash
+cp .env.example .env                    # llena MONGODB_URI, JWT_SECRET y SEED_ADMIN_PASSWORD
+docker compose up -d --build
+docker compose exec radiotaxi.api npm run seed    # solo la primera vez
+```
+
+Los contenedores no publican puertos: se sirven por Nginx Proxy Manager a través de la red externa `npm` (debe existir en el servidor).
+
+| Dominio (provisional)        | Contenedor        | Puerto | Qué es                                                      |
+| ---------------------------- | ----------------- | ------ | ----------------------------------------------------------- |
+| `taxi-panel.duck-hack.cloud` | `radiotaxi.panel` | 8080   | nginx con el panel; redirige `/api` a la API (mismo origen) |
+| `taxi-api.duck-hack.cloud`   | `radiotaxi.api`   | 3000   | API directa (Node 22), para el webhook de WhatsApp          |
+
+En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUBLIC_API_URL=https://taxi-api.duck-hack.cloud`.
+
+- MongoDB es externo: la API se conecta solo con `MONGODB_URI`.
+- Logs: `docker compose logs -f radiotaxi.api`.
+
 ## Comandos
 
 | Comando                           | Qué hace                                                  |

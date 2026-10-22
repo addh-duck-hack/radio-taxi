@@ -10,7 +10,8 @@ import { vehicleRoutes } from './routes/vehicles.js';
 import { shiftRoutes } from './routes/shifts.js';
 
 export async function buildApp(config: Pick<Config, 'JWT_SECRET' | 'PANEL_ORIGIN'>, logger = true) {
-  const app = Fastify({ logger });
+  // Detrás de Nginx Proxy Manager: confiar en X-Forwarded-* para IP y protocolo reales
+  const app = Fastify({ logger, trustProxy: true });
 
   await app.register(cors, { origin: config.PANEL_ORIGIN });
   await app.register(errorsPlugin);

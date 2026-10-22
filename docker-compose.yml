@@ -1,0 +1,60 @@
+# Uso en el servidor:
+#   cp .env.example .env   # y llenar los valores
+#   docker compose up -d --build
+#   docker compose exec radiotaxi.api npm run seed   # solo la primera vez
+#
+# En Nginx Proxy Manager (Dominio -> Forward Hostname : Forward Port):
+#   taxi-panel.duck-hack.cloud -> radiotaxi.panel : 8080   (incluye la API en /api)
+#   taxi-api.duck-hack.cloud   -> radiotaxi.api   : 3000   (API directa, ej. webhook de WhatsApp)
+# Y en .env: PANEL_ORIGIN y PUBLIC_API_URL con esos mismos dominios (https://...).
+#
+# Las claves de servicio llevan el prefijo "radiotaxi." porque Docker las registra
+# como alias DNS en la red compartida `npm`: un nombre genérico como "api" podría
+# resolver también a contenedores de otros proyectos conectados a esa red.
+name: radiotaxi
+
+services:
+  radiotaxi.api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: radiotaxi.api
+    env_file: .env
+    environment:
+      PORT: 3000
+    expose:
+      - '3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    networks:
+      - npm
+
+  radiotaxi.panel:
+    build:
+      context: .
+      dockerfile: apps/panel/Dockerfile
+    container_name: radiotaxi.panel
+    # nginx sin privilegios -> escucha en 8080
+    expose:
+      - '8080'
+    depends_on:
+      radiotaxi.api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    networks:
+      - npm
+
+networks:
+  # Red externa de Nginx Proxy Manager (ya existe en el servidor).
+  # El panel también la usa para llegar a la API.
+  npm:
+    external: true
