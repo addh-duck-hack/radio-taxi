@@ -1,0 +1,63 @@
+import { Schema, model, type InferSchemaType } from 'mongoose';
+import { RIDE_STATUSES } from '@radiotaxi/shared';
+import { cleanJSON } from '../lib/toJSON.js';
+import { PointSchema } from './geo.js';
+
+const PlaceSchema = new Schema(
+  {
+    text: String,
+    references: String,
+    location: { type: PointSchema, default: undefined },
+  },
+  { _id: false },
+);
+
+const OfferSchema = new Schema(
+  {
+    driver: { type: Schema.Types.ObjectId, ref: 'Driver', required: true },
+    sentAt: { type: Date, default: () => new Date() },
+    respondedAt: Date,
+    response: { type: String, enum: ['accepted', 'rejected', 'timeout'] },
+  },
+  { _id: false },
+);
+
+const EventSchema = new Schema(
+  {
+    type: { type: String, required: true },
+    actor: String,
+    payload: Schema.Types.Mixed,
+    at: { type: Date, default: () => new Date() },
+  },
+  { _id: false },
+);
+
+const RideSchema = new Schema(
+  {
+    customer: { type: Schema.Types.ObjectId, ref: 'Customer' },
+    channel: { type: String, enum: ['whatsapp', 'phone'], default: 'whatsapp' },
+    origin: { type: PlaceSchema, required: true },
+    destination: PlaceSchema,
+    distanceM: Number,
+    durationS: Number,
+    fareEstimate: Number,
+    fareFinal: Number,
+    paymentMethod: { type: String, enum: ['cash', 'card', 'transfer'] },
+    status: { type: String, enum: RIDE_STATUSES, default: 'draft', index: true },
+    statusTimes: { type: Map, of: Date, default: () => new Map() },
+    driver: { type: Schema.Types.ObjectId, ref: 'Driver' },
+    vehicle: { type: Schema.Types.ObjectId, ref: 'Vehicle' },
+    offers: { type: [OfferSchema], default: [] },
+    events: { type: [EventSchema], default: [] },
+    nearNotified: { type: Boolean, default: false },
+    rating: { type: Number, min: 1, max: 5 },
+    notes: String,
+  },
+  { timestamps: true },
+);
+RideSchema.index({ createdAt: -1 });
+RideSchema.index({ driver: 1, createdAt: -1 });
+cleanJSON(RideSchema);
+
+export type RideDoc = InferSchemaType<typeof RideSchema>;
+export const Ride = model('Ride', RideSchema);

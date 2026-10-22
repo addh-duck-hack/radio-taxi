@@ -1,0 +1,27 @@
+{
+  "name": "radiotaxi",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@radiotaxi/api & npm run dev --workspace=@radiotaxi/panel",
+    "dev:api": "npm run dev --workspace=@radiotaxi/api",
+    "dev:panel": "npm run dev --workspace=@radiotaxi/panel",
+    "seed": "npm run seed --workspace=@radiotaxi/api",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/api && tsc -p apps/panel",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.13.0",
+    "prettier": "^3.9.10",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.0",
+    "vitest": "^5.0.5"
+  }
+}

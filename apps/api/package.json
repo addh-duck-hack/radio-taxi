@@ -1,0 +1,27 @@
+{
+  "name": "@radiotaxi/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "seed": "tsx scripts/seed.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.1",
+    "@fastify/jwt": "^10.2.5",
+    "@radiotaxi/shared": "^0.1.0",
+    "bcryptjs": "^3.0.3",
+    "fastify": "^5.12.7",
+    "fastify-plugin": "^6.0.1",
+    "mongoose": "^9.11.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "mongodb-memory-server": "^11.3.0",
+    "tsx": "^4.23.15"
+  }
+}
