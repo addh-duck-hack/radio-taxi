@@ -46,3 +46,7 @@ El panel usa un proxy de Vite hacia la API, así que en desarrollo no hace falta
 | `POST /drivers`, `PATCH /drivers/:id`                         | admin                    |
 | `GET /vehicles` · `POST`, `PATCH /vehicles/:id`               | admin, operadora · admin |
 | `GET/POST /shifts`, `POST /shifts/:id/end`                    | admin, operadora         |
+
+## Licencia
+
+Software propietario de Duck-Hack. Todos los derechos reservados. Ver [LICENSE](LICENSE).
