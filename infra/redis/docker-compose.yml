@@ -1,0 +1,55 @@
+# Redis compartido del servidor de pruebas.
+#
+# Uso en el servidor (desde esta carpeta):
+#   cp .env.example .env     # y poner REDIS_PASSWORD
+#   docker compose up -d
+#
+# No publica puertos ni pasa por Nginx Proxy Manager: Redis no es HTTP y no debe
+# quedar expuesto a internet. Se conecta a la red externa `npm` con el alias
+# `redis.duck-hack.cloud`, que solo resuelve DENTRO de esa red. Así los
+# contenedores (radiotaxi.api y otros proyectos) lo usan por ese nombre:
+#   REDIS_URL=redis://default:<REDIS_PASSWORD>@redis.duck-hack.cloud:6379/0
+name: redis
+
+services:
+  redis:
+    image: redis:8-alpine
+    container_name: redis
+    environment:
+      # redis-cli lo usa para autenticarse (healthcheck y `docker compose exec`)
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Falta REDIS_PASSWORD en .env}
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server
+        --requirepass "$$REDISCLI_AUTH"
+        --appendonly yes
+        --appendfsync everysec
+        --maxmemory 256mb
+        --maxmemory-policy noeviction
+    volumes:
+      - redis-data:/data
+    expose:
+      - '6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    networks:
+      npm:
+        aliases:
+          - redis.duck-hack.cloud
+
+volumes:
+  redis-data:
+
+networks:
+  # Red externa de Nginx Proxy Manager (ya existe en el servidor).
+  npm:
+    external: true

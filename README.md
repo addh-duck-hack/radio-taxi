@@ -44,6 +44,15 @@ Los contenedores no publican puertos: se sirven por Nginx Proxy Manager a travé
 En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUBLIC_API_URL=https://taxi-api.duck-hack.cloud`.
 
 - MongoDB es externo: la API se conecta solo con `MONGODB_URI`.
+- Redis va en su propio compose (`infra/redis/`), compartido en la red `npm` con el alias interno `redis.duck-hack.cloud`. No publica puertos ni pasa por Nginx Proxy Manager:
+
+  ```bash
+  cd infra/redis
+  cp .env.example .env               # REDIS_PASSWORD (openssl rand -hex 32)
+  docker compose up -d
+  ```
+
+  En el `.env` de RadioTaxi: `REDIS_URL=redis://default:<REDIS_PASSWORD>@redis.duck-hack.cloud:6379/0`.
 - Logs: `docker compose logs -f radiotaxi.api`.
 
 ## Comandos
