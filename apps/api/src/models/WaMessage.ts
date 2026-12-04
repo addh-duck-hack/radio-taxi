@@ -11,6 +11,8 @@ const WaMessageSchema = new Schema(
     type: { type: String, required: true },
     payload: Schema.Types.Mixed,
     deliveryStatus: String,
+    /** Entrantes: cuándo terminó de atenderlo el bot (idempotencia con reintentos). */
+    processedAt: Date,
   },
   { timestamps: true },
 );

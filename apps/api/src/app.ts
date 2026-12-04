@@ -8,8 +8,18 @@ import { userRoutes } from './routes/users.js';
 import { driverRoutes } from './routes/drivers.js';
 import { vehicleRoutes } from './routes/vehicles.js';
 import { shiftRoutes } from './routes/shifts.js';
+import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
-export async function buildApp(config: Pick<Config, 'JWT_SECRET' | 'PANEL_ORIGIN'>, logger = true) {
+export interface AppExtras {
+  /** Sin esto no se registra el webhook (faltan credenciales de WhatsApp o Redis). */
+  whatsapp?: WebhookOptions;
+}
+
+export async function buildApp(
+  config: Pick<Config, 'JWT_SECRET' | 'PANEL_ORIGIN'>,
+  logger = true,
+  extras: AppExtras = {},
+) {
   // Detrás de Nginx Proxy Manager: confiar en X-Forwarded-* para IP y protocolo reales
   const app = Fastify({ logger, trustProxy: true });
 
@@ -18,6 +28,11 @@ export async function buildApp(config: Pick<Config, 'JWT_SECRET' | 'PANEL_ORIGIN
   await app.register(authPlugin, { secret: config.JWT_SECRET });
 
   app.get('/health', async () => ({ ok: true }));
+
+  // Fuera de /api/v1: lo llama Meta directo en taxi-api.duck-hack.cloud
+  if (extras.whatsapp) {
+    await app.register(whatsappWebhook, { ...extras.whatsapp, prefix: '/webhooks/whatsapp' });
+  }
 
   await app.register(
     async (api) => {

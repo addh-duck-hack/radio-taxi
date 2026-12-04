@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { GoogleGeocoder, GoogleRouting } from '../src/routing/google.js';
+
+/** fetch falso que guarda la petición y responde con `body`. */
+function fakeFetch(body: unknown, status = 200) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const http = (async (url: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  return { http, calls };
+}
+
+const A = { lat: 19.4326, lng: -99.1332 };
+const B = { lat: 19.4204, lng: -99.1821 };
+
+describe('Google Routes', () => {
+  it('ruta: usa Essentials (sin tráfico), field mask mínima y convierte "840s"', async () => {
+    const { http, calls } = fakeFetch({ routes: [{ distanceMeters: 6200, duration: '840s' }] });
+    const leg = await new GoogleRouting('KEY', http).route(A, B);
+
+    expect(leg).toEqual({ distanceM: 6200, durationS: 840 });
+    const headers = calls[0]!.init!.headers as Record<string, string>;
+    expect(headers['X-Goog-Api-Key']).toBe('KEY');
+    expect(headers['X-Goog-FieldMask']).toBe('routes.distanceMeters,routes.duration');
+    const body = JSON.parse(calls[0]!.init!.body as string);
+    expect(body.routingPreference).toBe('TRAFFIC_UNAWARE');
+    expect(body.origin.location.latLng).toEqual({ latitude: A.lat, longitude: A.lng });
+  });
+
+  it('ruta: null si Google no encuentra ruta', async () => {
+    const { http } = fakeFetch({});
+    expect(await new GoogleRouting('KEY', http).route(A, B)).toBeNull();
+  });
+
+  it('ruta: lanza error si Google responde con error', async () => {
+    const { http } = fakeFetch({ error: { message: 'API key not valid' } }, 403);
+    await expect(new GoogleRouting('KEY', http).route(A, B)).rejects.toThrow('403');
+  });
+
+  it('matriz: acomoda la respuesta por originIndex y marca null las rutas inexistentes', async () => {
+    const { http } = fakeFetch([
+      {
+        originIndex: 2,
+        destinationIndex: 0,
+        distanceMeters: 3000,
+        duration: '400s',
+        condition: 'ROUTE_EXISTS',
+      },
+      {
+        originIndex: 0,
+        destinationIndex: 0,
+        distanceMeters: 1000,
+        duration: '120s',
+        condition: 'ROUTE_EXISTS',
+      },
+      { originIndex: 1, destinationIndex: 0, condition: 'ROUTE_NOT_FOUND' },
+    ]);
+    const legs = await new GoogleRouting('KEY', http).matrix([A, B, A], B);
+    expect(legs).toEqual([
+      { distanceM: 1000, durationS: 120 },
+      null,
+      { distanceM: 3000, durationS: 400 },
+    ]);
+  });
+
+  it('matriz vacía no llama a Google', async () => {
+    const { http, calls } = fakeFetch([]);
+    expect(await new GoogleRouting('KEY', http).matrix([], B)).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('Google Geocoding', () => {
+  it('agrega la ciudad, restringe a México y marca resultados aproximados', async () => {
+    const { http, calls } = fakeFetch({
+      status: 'OK',
+      results: [
+        {
+          formatted_address: 'Av. Juárez 10, Centro, Pachuca, Hgo., México',
+          partial_match: true,
+          geometry: { location: { lat: 20.12, lng: -98.73 }, location_type: 'RANGE_INTERPOLATED' },
+        },
+      ],
+    });
+    const r = await new GoogleGeocoder('KEY', http).geocode('Av Juarez 10', 'Pachuca, Hgo.');
+
+    expect(r).toEqual({
+      location: { lat: 20.12, lng: -98.73 },
+      formattedAddress: 'Av. Juárez 10, Centro, Pachuca, Hgo., México',
+      approximate: true,
+    });
+    const url = new URL(calls[0]!.url);
+    expect(url.searchParams.get('address')).toBe('Av Juarez 10, Pachuca, Hgo.');
+    expect(url.searchParams.get('components')).toBe('country:MX');
+  });
+
+  it('ZERO_RESULTS → null; otros errores lanzan excepción', async () => {
+    expect(
+      await new GoogleGeocoder(
+        'KEY',
+        fakeFetch({ status: 'ZERO_RESULTS', results: [] }).http,
+      ).geocode('x'),
+    ).toBeNull();
+    await expect(
+      new GoogleGeocoder('KEY', fakeFetch({ status: 'REQUEST_DENIED', results: [] }).http).geocode(
+        'x',
+      ),
+    ).rejects.toThrow('REQUEST_DENIED');
+  });
+});

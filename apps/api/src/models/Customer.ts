@@ -12,6 +12,9 @@ const CustomerSchema = new Schema(
       references: String,
       location: { type: PointSchema, default: undefined },
     },
+    /** Pidió hablar con una operadora: el bot deja de contestar hasta que se atienda. */
+    needsHuman: { type: Boolean, default: false },
+    needsHumanAt: Date,
   },
   { timestamps: true },
 );

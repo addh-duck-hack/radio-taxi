@@ -53,6 +53,7 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
   ```
 
   En el `.env` de RadioTaxi: `REDIS_URL=redis://default:<REDIS_PASSWORD>@redis.duck-hack.cloud:6379/0`.
+
 - Logs: `docker compose logs -f radiotaxi.api`.
 
 ## Comandos
@@ -75,6 +76,12 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `POST /drivers`, `PATCH /drivers/:id`                         | admin                    |
 | `GET /vehicles` · `POST`, `PATCH /vehicles/:id`               | admin, operadora · admin |
 | `GET/POST /shifts`, `POST /shifts/:id/end`                    | admin, operadora         |
+
+### Webhook de WhatsApp (fuera de `/api/v1`)
+
+`GET/POST /webhooks/whatsapp` en `https://taxi-api.duck-hack.cloud`. Solo se activa si el `.env` tiene `REDIS_URL` y las cuatro `WA_*`; si falta algo, la API arranca igual y lo avisa en el log. Sin `GOOGLE_MAPS_API_KEY` el bot funciona pero no calcula tarifas ni busca direcciones escritas.
+
+En Meta (WhatsApp → Configuración → Webhook): URL de devolución `https://taxi-api.duck-hack.cloud/webhooks/whatsapp`, token de verificación = `WA_VERIFY_TOKEN`, y suscribirse al campo **messages**.
 
 ## Licencia
 

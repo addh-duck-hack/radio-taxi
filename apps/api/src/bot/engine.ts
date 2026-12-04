@@ -1,0 +1,417 @@
+import type { FastifyBaseLogger } from 'fastify';
+import type { Types } from 'mongoose';
+import { canTransition, type RideStatus } from '@radiotaxi/shared';
+import { Customer, Ride, WaMessage, getSettings } from '../models/index.js';
+import { estimateFare } from '../fare/estimate.js';
+import { transitionRide } from '../rides/transition.js';
+import { fromPoint, toPoint, type Geocoder, type RoutingProvider } from '../routing/types.js';
+import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
+import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
+import { nationalNumber } from '../whatsapp/phone.js';
+import { PAYMENT_LABELS, RIDE_STATUS_LABELS, msg } from './messages.js';
+import type { BotSession, Place, SessionStore } from './session.js';
+
+export interface BotDeps {
+  sessions: SessionStore;
+  sender: MessageSender;
+  /** null si no hay GOOGLE_MAPS_API_KEY: no se calcula tarifa ni se geocodifica texto. */
+  routing: RoutingProvider | null;
+  geocoder: Geocoder | null;
+  log?: Pick<FastifyBaseLogger, 'error' | 'warn'>;
+  now?: () => Date;
+}
+
+/** Estados en los que el viaje sigue "vivo" para el cliente. */
+const ACTIVE: RideStatus[] = [
+  'pending_review',
+  'dispatching',
+  'no_driver',
+  'assigned',
+  'driver_arriving',
+  'arrived',
+  'in_progress',
+];
+
+const CANCEL_WORDS = new Set(['cancelar', 'cancela', 'cancelo']);
+const HUMAN_WORDS = new Set(['operador', 'operadora', 'ayuda', 'humano', 'asesor']);
+const NO_DESTINATION = new Set(['sin destino', 'no se', 'sin', 'ninguno']);
+const NO_REFERENCES = new Set(['no', 'ninguna', 'ninguno', 'sin referencias', 'n/a', '-']);
+
+const normalize = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!¡¿?]+$/, '');
+
+/**
+ * Procesa un mensaje entrante del cliente: idempotente (un mensaje repetido por Meta se ignora),
+ * con comandos `cancelar` / `operador` en cualquier momento. Ver la nota "Bot Conversacional".
+ */
+export async function handleIncomingMessage(m: IncomingMessage, deps: BotDeps): Promise<void> {
+  const customer = await Customer.findOneAndUpdate(
+    { waId: m.from },
+    { $setOnInsert: { waId: m.from, phone: nationalNumber(m.from), name: m.profileName } },
+    { upsert: true, returnDocument: 'after' },
+  );
+
+  // Idempotencia: se guarda el mensaje y solo cuenta como atendido al terminar (processedAt).
+  // Si un intento anterior falló a medias, el reintento de la cola lo vuelve a procesar.
+  const record = await WaMessage.findOneAndUpdate(
+    { waMessageId: m.id },
+    {
+      $setOnInsert: {
+        waMessageId: m.id,
+        customer: customer._id,
+        direction: 'in',
+        type: m.content.kind,
+        payload: m.raw,
+      },
+    },
+    { upsert: true, returnDocument: 'after' },
+  );
+  if (record.processedAt) return; // Meta lo reenvió: ya se contestó
+
+  // Lo atiende una operadora: el mensaje queda guardado para el panel y el bot no contesta.
+  if (!customer.needsHuman) {
+    // Si algo falla (ej. Meta no responde), la sesión regresa a como estaba para que el
+    // reintento de la cola procese el mensaje desde el mismo paso.
+    const before = await deps.sessions.get(m.from);
+    try {
+      await new Conversation(m.from, customer._id, deps).handle(m.content);
+    } catch (err) {
+      if (before) await deps.sessions.set(m.from, before);
+      else await deps.sessions.delete(m.from);
+      throw err;
+    }
+  }
+  await WaMessage.updateOne({ _id: record._id }, { processedAt: new Date() });
+}
+
+class Conversation {
+  private now: () => Date;
+
+  constructor(
+    private waId: string,
+    private customerId: Types.ObjectId,
+    private deps: BotDeps,
+  ) {
+    this.now = deps.now ?? (() => new Date());
+  }
+
+  private send(message: OutgoingMessage) {
+    return this.deps.sender.send(this.waId, message, { customer: this.customerId });
+  }
+
+  private save(session: BotSession) {
+    return this.deps.sessions.set(this.waId, session);
+  }
+
+  async handle(content: IncomingContent) {
+    const text = content.kind === 'text' ? normalize(content.text) : '';
+    const replyId = content.kind === 'reply' ? content.id : '';
+
+    if (CANCEL_WORDS.has(text) || replyId === 'cancel_ride' || replyId === 'confirm_cancel') {
+      return this.cancel();
+    }
+    if (HUMAN_WORDS.has(text)) return this.requestHuman();
+    if (content.kind === 'unsupported') return this.send(msg.unsupported());
+
+    const session = await this.deps.sessions.get(this.waId);
+    if (!session) {
+      const active = await Ride.findOne({ customer: this.customerId, status: { $in: ACTIVE } });
+      if (active)
+        return this.send(msg.activeRide(RIDE_STATUS_LABELS[active.status] ?? active.status));
+      return this.start();
+    }
+
+    switch (session.step) {
+      case 'confirm_last_origin':
+        return this.onConfirmLastOrigin(session, content);
+      case 'origin':
+        return this.onOrigin(session, content);
+      case 'origin_confirm':
+        return this.onPlaceConfirm(session, content, 'origin');
+      case 'references':
+        return this.onReferences(session, content);
+      case 'destination':
+        return this.onDestination(session, content);
+      case 'destination_confirm':
+        return this.onPlaceConfirm(session, content, 'destination');
+      case 'payment':
+        return this.onPayment(session, content);
+      case 'confirm':
+        return this.onConfirm(session, content);
+    }
+  }
+
+  // ── Inicio ────────────────────────────────────────────────────────────
+
+  private async start({ skipLastOrigin = false } = {}) {
+    const customer = await Customer.findById(this.customerId);
+    const last = customer?.lastOrigin;
+    if (!skipLastOrigin && last?.location?.coordinates?.length) {
+      await this.save({
+        step: 'confirm_last_origin',
+        origin: {
+          location: fromPoint(last.location),
+          text: last.text ?? undefined,
+          references: last.references ?? undefined,
+        },
+      });
+      return this.send(msg.confirmLastOrigin(last.text ?? 'Ubicación de la vez pasada'));
+    }
+    await this.save({ step: 'origin' });
+    return this.send(msg.askOrigin());
+  }
+
+  private async onConfirmLastOrigin(s: BotSession, c: IncomingContent) {
+    if (c.kind === 'reply' && c.id === 'last_origin_yes' && s.origin) {
+      return this.askDestination({ step: 'destination', origin: s.origin });
+    }
+    if (c.kind === 'reply' && c.id === 'last_origin_no') {
+      await this.save({ step: 'origin' });
+      return this.send(msg.askOriginAgain());
+    }
+    // Mandó directamente otra ubicación o dirección
+    return this.onOrigin({ step: 'origin' }, c);
+  }
+
+  // ── Origen ────────────────────────────────────────────────────────────
+
+  private async onOrigin(s: BotSession, c: IncomingContent) {
+    if (c.kind === 'location') {
+      s.origin = { location: { lat: c.lat, lng: c.lng }, text: placeText(c) };
+      s.step = 'references';
+      await this.save(s);
+      return this.send(msg.askReferences());
+    }
+    if (c.kind === 'text') return this.geocodeAndConfirm(s, c.text, 'origin_confirm');
+    return this.send(msg.askOriginAgain());
+  }
+
+  private async geocodeAndConfirm(
+    s: BotSession,
+    address: string,
+    step: 'origin_confirm' | 'destination_confirm',
+  ) {
+    const found = await this.geocode(address);
+    if (!found) return this.send(msg.addressNotFound());
+    s.pending = found;
+    s.step = step;
+    await this.save(s);
+    await this.send({
+      type: 'location',
+      lat: found.location.lat,
+      lng: found.location.lng,
+      address: found.formattedAddress,
+    });
+    return this.send(msg.isThisThePlace(found.formattedAddress, found.approximate));
+  }
+
+  private async geocode(address: string) {
+    if (!this.deps.geocoder) return null;
+    try {
+      const settings = await getSettings();
+      return await this.deps.geocoder.geocode(address, settings.serviceArea);
+    } catch (err) {
+      this.deps.log?.error({ err }, 'geocoding falló');
+      return null;
+    }
+  }
+
+  /** Respuesta a "¿Es aquí?" para origen o destino. */
+  private async onPlaceConfirm(s: BotSession, c: IncomingContent, which: 'origin' | 'destination') {
+    if (c.kind === 'reply' && c.id === 'place_yes' && s.pending) {
+      const place: Place = { location: s.pending.location, text: s.pending.formattedAddress };
+      delete s.pending;
+      if (which === 'origin') {
+        s.origin = place;
+        s.step = 'references';
+        await this.save(s);
+        return this.send(msg.askReferences());
+      }
+      s.destination = place;
+      return this.afterDestination(s);
+    }
+    if (c.kind === 'reply' && c.id === 'place_no') {
+      delete s.pending;
+      s.step = which;
+      await this.save(s);
+      return which === 'origin' ? this.send(msg.askOriginAgain()) : this.askDestination(s);
+    }
+    // Escribió otra dirección o compartió ubicación: se toma como nuevo intento
+    delete s.pending;
+    return which === 'origin' ? this.onOrigin(s, c) : this.onDestination(s, c);
+  }
+
+  // ── Referencias ───────────────────────────────────────────────────────
+
+  private async onReferences(s: BotSession, c: IncomingContent) {
+    if (c.kind !== 'text' || !s.origin) return this.send(msg.askReferences());
+    const refs = c.text.trim();
+    if (!NO_REFERENCES.has(normalize(refs))) s.origin.references = refs.slice(0, 300);
+    return this.askDestination(s);
+  }
+
+  // ── Destino ───────────────────────────────────────────────────────────
+
+  private async askDestination(s: BotSession) {
+    s.step = 'destination';
+    await this.save(s);
+    const settings = await getSettings();
+    return this.send(msg.askDestination(!settings.requireDestination));
+  }
+
+  private async onDestination(s: BotSession, c: IncomingContent) {
+    if (c.kind === 'location') {
+      s.destination = { location: { lat: c.lat, lng: c.lng }, text: placeText(c) };
+      return this.afterDestination(s);
+    }
+    if (c.kind === 'text') {
+      const settings = await getSettings();
+      if (!settings.requireDestination && NO_DESTINATION.has(normalize(c.text))) {
+        s.noDestination = true;
+        delete s.destination;
+        return this.afterDestination(s);
+      }
+      return this.geocodeAndConfirm(s, c.text, 'destination_confirm');
+    }
+    return this.askDestination(s);
+  }
+
+  /** Con origen y destino: ruta real → tarifa estimada → forma de pago. */
+  private async afterDestination(s: BotSession) {
+    delete s.route;
+    delete s.fare;
+    if (s.destination && s.origin && this.deps.routing) {
+      try {
+        const leg = await this.deps.routing.route(s.origin.location, s.destination.location);
+        if (leg) {
+          const settings = await getSettings();
+          s.route = leg;
+          s.fare = estimateFare({
+            ...leg,
+            at: this.now(),
+            timeZone: settings.timezone,
+            // Subdocumento con defaults en el esquema: siempre existe
+            fare: settings.fare!,
+          }).amount;
+        }
+      } catch (err) {
+        this.deps.log?.error({ err }, 'cálculo de ruta falló');
+      }
+    }
+    s.step = 'payment';
+    await this.save(s);
+    return this.send(msg.askPayment(s.fare, Boolean(s.noDestination)));
+  }
+
+  // ── Pago y confirmación ───────────────────────────────────────────────
+
+  private async onPayment(s: BotSession, c: IncomingContent) {
+    const method = c.kind === 'reply' ? PAYMENT_IDS[c.id] : undefined;
+    if (!method) {
+      await this.send(msg.useButtons());
+      return this.send(msg.askPayment(s.fare, Boolean(s.noDestination)));
+    }
+    s.paymentMethod = method;
+    s.step = 'confirm';
+    await this.save(s);
+    return this.send(this.summary(s));
+  }
+
+  private summary(s: BotSession) {
+    return msg.summary({
+      origin: s.origin?.text ?? 'Ubicación compartida',
+      references: s.origin?.references,
+      destination: s.destination?.text,
+      fare: s.fare,
+      payment: PAYMENT_LABELS[s.paymentMethod ?? 'cash'],
+    });
+  }
+
+  private async onConfirm(s: BotSession, c: IncomingContent) {
+    if (c.kind === 'reply' && c.id === 'confirm_yes') return this.createRide(s);
+    if (c.kind === 'reply' && c.id === 'confirm_change') {
+      await this.deps.sessions.delete(this.waId);
+      return this.start({ skipLastOrigin: true });
+    }
+    await this.send(msg.useButtons());
+    return this.send(this.summary(s));
+  }
+
+  private async createRide(s: BotSession) {
+    if (!s.origin) return this.start();
+    const at = this.now();
+    const origin = {
+      text: s.origin.text,
+      references: s.origin.references,
+      location: toPoint(s.origin.location),
+    };
+
+    // Fase 2: todo pedido queda en revisión de la operadora. El despacho automático
+    // (Settings.dispatchMode = 'auto') llega con el Dispatcher en la Fase 4.
+    const ride = await Ride.create({
+      customer: this.customerId,
+      channel: 'whatsapp',
+      origin,
+      destination: s.destination
+        ? { text: s.destination.text, location: toPoint(s.destination.location) }
+        : undefined,
+      distanceM: s.route?.distanceM,
+      durationS: s.route?.durationS,
+      fareEstimate: s.fare,
+      paymentMethod: s.paymentMethod,
+      status: 'pending_review',
+      statusTimes: { draft: at, pending_review: at },
+      events: [{ type: 'created', actor: 'customer', at }],
+    });
+
+    await Customer.updateOne({ _id: this.customerId }, { lastOrigin: origin });
+    await this.deps.sessions.delete(this.waId);
+    // El viaje ya existe: si falla el aviso no se reintenta (duplicaría el pedido).
+    await this.deps.sender
+      .send(this.waId, msg.rideCreated(), { customer: this.customerId, ride: ride._id })
+      .catch((err) =>
+        this.deps.log?.error({ err, ride: ride.id }, 'no se pudo confirmar el pedido'),
+      );
+  }
+
+  // ── Comandos ──────────────────────────────────────────────────────────
+
+  private async cancel() {
+    const hadSession = Boolean(await this.deps.sessions.get(this.waId));
+    await this.deps.sessions.delete(this.waId);
+
+    const ride = await Ride.findOne({ customer: this.customerId, status: { $in: ACTIVE } });
+    if (ride) {
+      if (!canTransition(ride.status, 'cancelled')) return this.send(msg.cannotCancel());
+      const updated = await transitionRide(ride, 'cancelled', 'customer');
+      if (!updated) return this.send(msg.cannotCancel()); // cambió de estado en ese momento
+      return this.send(msg.cancelled());
+    }
+    return this.send(hadSession ? msg.cancelled() : msg.nothingToCancel());
+  }
+
+  private async requestHuman() {
+    await Customer.updateOne(
+      { _id: this.customerId },
+      { needsHuman: true, needsHumanAt: this.now() },
+    );
+    // Fase 5: avisar al panel por Socket.IO (chat:human_requested).
+    return this.send(msg.humanRequested());
+  }
+}
+
+const PAYMENT_IDS: Record<string, BotSession['paymentMethod']> = {
+  pay_cash: 'cash',
+  pay_card: 'card',
+  pay_transfer: 'transfer',
+};
+
+function placeText(c: Extract<IncomingContent, { kind: 'location' }>) {
+  if (c.name && c.address) return `${c.name}, ${c.address}`;
+  return c.address ?? c.name ?? 'Ubicación compartida';
+}

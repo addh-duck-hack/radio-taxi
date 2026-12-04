@@ -6,7 +6,9 @@ const envFile = resolve(import.meta.dirname, '../../../.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 // Una variable vacía en .env (VAR=) cuenta como no definida
-const optionalUrl = z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional());
+const emptyAsUndefined = (v: unknown) => (v === '' ? undefined : v);
+const optionalUrl = z.preprocess(emptyAsUndefined, z.string().url().optional());
+const optionalString = z.preprocess(emptyAsUndefined, z.string().min(1).optional());
 
 const Env = z.object({
   PORT: z.coerce.number().default(3000),
@@ -15,10 +17,42 @@ const Env = z.object({
   PANEL_ORIGIN: z.string().url().default('http://localhost:5173'),
   /** URL pública de la API; se usará para registrar el webhook de WhatsApp (Fase 2). */
   PUBLIC_API_URL: optionalUrl,
+
+  // Fase 2. Todas opcionales: sin ellas la API arranca igual, sin bot de WhatsApp.
+  /** redis://default:<password>@redis.duck-hack.cloud:6379/0 — sesiones del bot y colas. */
+  REDIS_URL: optionalString,
+  /** Routes API + Geocoding API (key restringida a la IP del servidor). */
+  GOOGLE_MAPS_API_KEY: optionalString,
+  WA_PHONE_NUMBER_ID: optionalString,
+  WA_ACCESS_TOKEN: optionalString,
+  WA_APP_SECRET: optionalString,
+  WA_VERIFY_TOKEN: optionalString,
+  WA_GRAPH_VERSION: z.string().default('v25.0'),
 });
 
 export type Config = z.infer<typeof Env>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Env.parse(env);
+}
+
+export type WhatsAppConfig = {
+  phoneNumberId: string;
+  accessToken: string;
+  appSecret: string;
+  verifyToken: string;
+  graphVersion: string;
+};
+
+/** Credenciales de WhatsApp completas, o null si falta alguna. */
+export function whatsappConfig(config: Config): WhatsAppConfig | null {
+  const { WA_PHONE_NUMBER_ID, WA_ACCESS_TOKEN, WA_APP_SECRET, WA_VERIFY_TOKEN } = config;
+  if (!WA_PHONE_NUMBER_ID || !WA_ACCESS_TOKEN || !WA_APP_SECRET || !WA_VERIFY_TOKEN) return null;
+  return {
+    phoneNumberId: WA_PHONE_NUMBER_ID,
+    accessToken: WA_ACCESS_TOKEN,
+    appSecret: WA_APP_SECRET,
+    verifyToken: WA_VERIFY_TOKEN,
+    graphVersion: config.WA_GRAPH_VERSION,
+  };
 }

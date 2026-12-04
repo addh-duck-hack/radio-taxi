@@ -1,0 +1,177 @@
+import type { Types } from 'mongoose';
+import type { WhatsAppConfig } from '../config.js';
+import { WaMessage } from '../models/index.js';
+import { toSendableNumber } from './phone.js';
+
+/** Mensajes que manda el sistema. Límites de Meta: ≤ 3 botones (título ≤ 20), ≤ 10 filas de lista. */
+export type OutgoingMessage =
+  | { type: 'text'; body: string }
+  | { type: 'buttons'; body: string; buttons: { id: string; title: string }[] }
+  | {
+      type: 'list';
+      body: string;
+      button: string;
+      rows: { id: string; title: string; description?: string }[];
+    }
+  /** Botón nativo "Enviar ubicación". */
+  | { type: 'location_request'; body: string }
+  | { type: 'location'; lat: number; lng: number; name?: string; address?: string }
+  /** Solo fuera de la ventana de 24 h; la plantilla debe estar aprobada en Meta. */
+  | { type: 'template'; name: string; language: string; params?: string[] };
+
+export interface SendContext {
+  customer?: Types.ObjectId;
+  ride?: Types.ObjectId;
+}
+
+export interface MessageSender {
+  /** @param to wa_id del cliente; se normaliza (521… → 52…) antes de enviar. */
+  send(to: string, msg: OutgoingMessage, ctx?: SendContext): Promise<void>;
+}
+
+export function toGraphPayload(to: string, msg: OutgoingMessage) {
+  const base = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: toSendableNumber(to),
+  };
+  switch (msg.type) {
+    case 'text':
+      return { ...base, type: 'text', text: { body: msg.body, preview_url: false } };
+    case 'buttons':
+      return {
+        ...base,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: msg.body },
+          action: {
+            buttons: msg.buttons.slice(0, 3).map((b) => ({
+              type: 'reply',
+              reply: { id: b.id, title: b.title.slice(0, 20) },
+            })),
+          },
+        },
+      };
+    case 'list':
+      return {
+        ...base,
+        type: 'interactive',
+        interactive: {
+          type: 'list',
+          body: { text: msg.body },
+          action: {
+            button: msg.button.slice(0, 20),
+            sections: [
+              {
+                rows: msg.rows.slice(0, 10).map((r) => ({
+                  id: r.id,
+                  title: r.title.slice(0, 24),
+                  description: r.description?.slice(0, 72),
+                })),
+              },
+            ],
+          },
+        },
+      };
+    case 'location_request':
+      return {
+        ...base,
+        type: 'interactive',
+        interactive: {
+          type: 'location_request_message',
+          body: { text: msg.body },
+          action: { name: 'send_location' },
+        },
+      };
+    case 'location':
+      return {
+        ...base,
+        type: 'location',
+        location: { latitude: msg.lat, longitude: msg.lng, name: msg.name, address: msg.address },
+      };
+    case 'template':
+      return {
+        ...base,
+        type: 'template',
+        template: {
+          name: msg.name,
+          language: { code: msg.language },
+          components: msg.params?.length
+            ? [{ type: 'body', parameters: msg.params.map((text) => ({ type: 'text', text })) }]
+            : undefined,
+        },
+      };
+  }
+}
+
+export class WhatsAppApiError extends Error {
+  constructor(
+    public status: number,
+    public body: unknown,
+  ) {
+    super(`WhatsApp API ${status}: ${JSON.stringify(body)}`);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Cliente de la Cloud API: POST /{phone-number-id}/messages, con reintentos y registro en WaMessage. */
+export class WhatsAppClient implements MessageSender {
+  private url: string;
+
+  constructor(
+    private config: Pick<WhatsAppConfig, 'phoneNumberId' | 'accessToken' | 'graphVersion'>,
+    private http: typeof fetch = fetch,
+    private retryDelaysMs = [500, 2000],
+  ) {
+    this.url = `https://graph.facebook.com/${config.graphVersion}/${config.phoneNumberId}/messages`;
+  }
+
+  async send(to: string, msg: OutgoingMessage, ctx: SendContext = {}) {
+    const payload = toGraphPayload(to, msg);
+    const data = (await this.post(payload)) as { messages?: { id: string }[] };
+    const id = data.messages?.[0]?.id;
+    if (id) {
+      await WaMessage.create({
+        waMessageId: id,
+        direction: 'out',
+        type: msg.type,
+        payload,
+        deliveryStatus: 'accepted',
+        customer: ctx.customer,
+        ride: ctx.ride,
+      });
+    }
+  }
+
+  private async post(payload: unknown): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response | undefined;
+      try {
+        res = await this.http(this.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.config.accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (err) {
+        // Error de red o timeout: se reintenta
+        if (attempt >= this.retryDelaysMs.length) throw err;
+      }
+
+      if (res) {
+        const body = await res.json().catch(() => null);
+        if (res.ok) return body;
+        const retryable = res.status === 429 || res.status >= 500;
+        if (!retryable || attempt >= this.retryDelaysMs.length) {
+          throw new WhatsAppApiError(res.status, body);
+        }
+      }
+      await sleep(this.retryDelaysMs[attempt]!);
+    }
+  }
+}

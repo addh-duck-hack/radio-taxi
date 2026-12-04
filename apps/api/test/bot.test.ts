@@ -1,0 +1,347 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { handleIncomingMessage, type BotDeps } from '../src/bot/engine.js';
+import { MemorySessionStore } from '../src/bot/session.js';
+import { Customer, Ride, WaMessage } from '../src/models/index.js';
+import { processInbound } from '../src/queue/inbound.js';
+import type { Geocoder, RoutingProvider } from '../src/routing/types.js';
+import { WhatsAppApiError, WhatsAppClient, type OutgoingMessage } from '../src/whatsapp/client.js';
+import type { IncomingContent } from '../src/whatsapp/payload.js';
+
+let mongo: MongoMemoryServer;
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  await mongoose.syncIndexes();
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+const ZOCALO = { lat: 19.4326, lng: -99.1332 };
+const DESTINO = { lat: 19.4204, lng: -99.1821 };
+// IDs únicos entre conversaciones: un ID repetido se ignora (idempotencia)
+let seq = 0;
+
+/** Arma un cliente de WhatsApp simulado con su propio número y bandeja de salida. */
+function chat(waId: string, overrides: Partial<BotDeps> = {}) {
+  const outbox: OutgoingMessage[] = [];
+  const routing: RoutingProvider = {
+    route: async () => ({ distanceM: 6200, durationS: 840 }),
+    matrix: async () => [],
+  };
+  const geocoder: Geocoder = {
+    geocode: async (address) =>
+      address.toLowerCase().includes('no existe')
+        ? null
+        : { location: DESTINO, formattedAddress: `${address}, CDMX`, approximate: false },
+  };
+  const deps: BotDeps = {
+    sessions: new MemorySessionStore(),
+    sender: { send: async (_to, m) => void outbox.push(m) },
+    routing,
+    geocoder,
+    now: () => new Date('2026-12-04T18:00:00Z'), // mediodía en CDMX
+    ...overrides,
+  };
+
+  const say = async (content: IncomingContent | string, id = `wamid.${waId}.${++seq}`) => {
+    const c: IncomingContent =
+      typeof content === 'string' ? { kind: 'text', text: content } : content;
+    const before = outbox.length;
+    await handleIncomingMessage(
+      { id, from: waId, profileName: 'Cliente', timestamp: Date.now(), content: c, raw: {} },
+      deps,
+    );
+    return outbox.slice(before);
+  };
+  const tap = (id: string) => say({ kind: 'reply', id, title: id });
+  const share = (p: { lat: number; lng: number }, address?: string) =>
+    say({ kind: 'location', ...p, address });
+
+  return { say, tap, share, outbox, deps };
+}
+
+const bodyOf = (m: OutgoingMessage | undefined) => (m && 'body' in m ? m.body : '');
+const buttonIds = (m: OutgoingMessage | undefined) =>
+  m?.type === 'buttons' ? m.buttons.map((b) => b.id) : [];
+
+describe('bot: pedido completo', () => {
+  it('ubicación → referencias → destino escrito → pago → confirmar crea el viaje en revisión', async () => {
+    const waId = '5215500000001';
+    const { say, tap, share } = chat(waId);
+
+    let out = await say('Hola');
+    expect(out[0]!.type).toBe('location_request');
+
+    out = await share(ZOCALO, 'Plaza de la Constitución');
+    expect(bodyOf(out[0])).toContain('referencia');
+
+    out = await say('Portón azul, frente a la farmacia');
+    expect(out[0]!.type).toBe('location_request');
+    expect(bodyOf(out[0])).toContain('sin destino');
+
+    out = await say('Av. Reforma 222');
+    expect(out[0]!.type).toBe('location'); // pin en el mapa
+    expect(buttonIds(out[1])).toEqual(['place_yes', 'place_no']);
+
+    out = await tap('place_yes');
+    expect(bodyOf(out[0])).toContain('$100'); // 6.2 km, 14 min al mediodía
+    expect(buttonIds(out[0])).toEqual(['pay_cash', 'pay_card', 'pay_transfer']);
+
+    out = await tap('pay_cash');
+    expect(bodyOf(out[0])).toContain('Portón azul');
+    expect(bodyOf(out[0])).toContain('Efectivo');
+    expect(buttonIds(out[0])).toEqual(['confirm_yes', 'confirm_change', 'confirm_cancel']);
+
+    out = await tap('confirm_yes');
+    expect(bodyOf(out[0])).toContain('Recibimos su pedido');
+
+    const customer = await Customer.findOne({ waId });
+    expect(customer!.phone).toBe('5500000001');
+    const ride = await Ride.findOne({ customer: customer!._id });
+    expect(ride).toMatchObject({
+      status: 'pending_review',
+      channel: 'whatsapp',
+      fareEstimate: 100,
+      distanceM: 6200,
+      durationS: 840,
+      paymentMethod: 'cash',
+    });
+    expect(ride!.origin.references).toBe('Portón azul, frente a la farmacia');
+    expect(ride!.origin.location!.coordinates).toEqual([ZOCALO.lng, ZOCALO.lat]);
+    expect(ride!.destination!.text).toBe('Av. Reforma 222, CDMX');
+    expect(customer!.lastOrigin!.text).toBe('Plaza de la Constitución');
+  });
+
+  it('con un viaje activo informa el estado y permite cancelarlo', async () => {
+    const waId = '5215500000001'; // mismo cliente del caso anterior
+    const { say, tap } = chat(waId);
+
+    let out = await say('Hola');
+    expect(bodyOf(out[0])).toContain('buscando unidad');
+    expect(buttonIds(out[0])).toEqual(['cancel_ride']);
+
+    out = await tap('cancel_ride');
+    expect(bodyOf(out[0])).toContain('cancelado');
+
+    const customer = await Customer.findOne({ waId });
+    const ride = await Ride.findOne({ customer: customer!._id });
+    expect(ride!.status).toBe('cancelled');
+    expect(ride!.events.at(-1)).toMatchObject({ type: 'status:cancelled', actor: 'customer' });
+  });
+
+  it('cliente recurrente: misma dirección de la vez pasada y sin destino', async () => {
+    const waId = '5215500000001';
+    const { say, tap } = chat(waId);
+
+    let out = await say('Buenas');
+    expect(buttonIds(out[0])).toEqual(['last_origin_yes', 'last_origin_no']);
+    expect(bodyOf(out[0])).toContain('Plaza de la Constitución');
+
+    out = await tap('last_origin_yes');
+    expect(out[0]!.type).toBe('location_request'); // pregunta el destino
+
+    out = await say('Sin destino');
+    expect(bodyOf(out[0])).toContain('taxímetro');
+
+    await tap('pay_card');
+    await tap('confirm_yes');
+
+    const customer = await Customer.findOne({ waId });
+    const ride = await Ride.findOne({ customer: customer!._id, status: 'pending_review' });
+    expect(ride!.destination).toBeUndefined();
+    expect(ride!.fareEstimate).toBeUndefined();
+    expect(ride!.paymentMethod).toBe('card');
+    expect(ride!.origin.references).toBe('Portón azul, frente a la farmacia');
+  });
+});
+
+describe('bot: casos especiales', () => {
+  it('un mensaje repetido por Meta se procesa una sola vez', async () => {
+    const { say, outbox } = chat('5215500000002');
+    await say('Hola', 'wamid.repetido');
+    await say('Hola', 'wamid.repetido');
+    expect(outbox).toHaveLength(1);
+    expect(await WaMessage.countDocuments({ waMessageId: 'wamid.repetido' })).toBe(1);
+  });
+
+  it('si falla a medias, el reintento de la cola vuelve a procesar el mensaje', async () => {
+    let fail = true;
+    const outbox: OutgoingMessage[] = [];
+    const { deps } = chat('5215500000012', {
+      sender: {
+        send: async (_to, m) => {
+          if (fail) throw new Error('Meta no responde');
+          outbox.push(m);
+        },
+      },
+    });
+    const message = {
+      id: 'wamid.reintento',
+      from: '5215500000012',
+      timestamp: Date.now(),
+      content: { kind: 'text' as const, text: 'Hola' },
+      raw: {},
+    };
+    await expect(handleIncomingMessage(message, deps)).rejects.toThrow('Meta no responde');
+
+    fail = false;
+    await handleIncomingMessage(message, deps); // reintento de BullMQ
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]!.type).toBe('location_request'); // sigue en el saludo, no tomó "Hola" como dirección
+    await handleIncomingMessage(message, deps); // reenvío de Meta ya atendido
+    expect(outbox).toHaveLength(1);
+  });
+
+  it('si falla el aviso final, el viaje no se duplica', async () => {
+    let failFinal = false;
+    const waId = '5215500000013';
+    const { say, share, tap, deps } = chat(waId);
+    const send = deps.sender.send.bind(deps.sender);
+    deps.sender = {
+      send: async (to, m, ctx) => {
+        if (failFinal) throw new Error('Meta no responde');
+        return send(to, m, ctx);
+      },
+    };
+    await say('Hola');
+    await share(ZOCALO);
+    await say('no');
+    await say('sin destino');
+    await tap('pay_cash');
+    failFinal = true;
+    await tap('confirm_yes'); // no lanza error
+    const customer = await Customer.findOne({ waId });
+    expect(await Ride.countDocuments({ customer: customer!._id })).toBe(1);
+  });
+
+  it('"operador" marca al cliente para atención humana y el bot deja de contestar', async () => {
+    const waId = '5215500000003';
+    const { say } = chat(waId);
+    await say('Hola');
+    let out = await say('Operador');
+    expect(bodyOf(out[0])).toContain('operadora');
+    expect((await Customer.findOne({ waId }))!.needsHuman).toBe(true);
+
+    out = await say('¿Hay alguien?');
+    expect(out).toHaveLength(0);
+    // El mensaje sí queda guardado para que la operadora lo vea en el panel
+    const customer = await Customer.findOne({ waId });
+    expect(await WaMessage.countDocuments({ customer: customer!._id, direction: 'in' })).toBe(3);
+  });
+
+  it('"cancelar" a media conversación borra la sesión', async () => {
+    const { say, deps } = chat('5215500000004');
+    await say('Hola');
+    const out = await say('cancelar');
+    expect(bodyOf(out[0])).toContain('cancelado');
+    expect(await deps.sessions.get('5215500000004')).toBeNull();
+  });
+
+  it('"cancelar" sin pedido en curso', async () => {
+    const { say } = chat('5215500000005');
+    const out = await say('Cancelar');
+    expect(bodyOf(out[0])).toContain('No tiene ningún pedido');
+  });
+
+  it('dirección no encontrada vuelve a pedirla', async () => {
+    const { say } = chat('5215500000006');
+    await say('Hola');
+    const out = await say('Calle que no existe 123');
+    expect(bodyOf(out[0])).toContain('No encontré esa dirección');
+  });
+
+  it('"No, no es aquí" vuelve a pedir el origen', async () => {
+    const { say, tap } = chat('5215500000007');
+    await say('Hola');
+    await say('Av. Juárez 10');
+    const out = await tap('place_no');
+    expect(out[0]!.type).toBe('location_request');
+  });
+
+  it('tipos no soportados (foto, audio) reciben aviso', async () => {
+    const { say } = chat('5215500000008');
+    const out = await say({ kind: 'unsupported', type: 'image' });
+    expect(bodyOf(out[0])).toContain('solo entiendo');
+  });
+
+  it('texto donde se esperan botones repite la pregunta', async () => {
+    const { say, share, tap } = chat('5215500000009');
+    await say('Hola');
+    await share(ZOCALO);
+    await say('no');
+    await share(DESTINO);
+    const out = await say('efectivo');
+    expect(bodyOf(out[0])).toContain('botones');
+    expect(buttonIds(out[1])).toEqual(['pay_cash', 'pay_card', 'pay_transfer']);
+    await tap('pay_cash');
+  });
+
+  it('sin Google (o si falla) el pedido continúa sin tarifa', async () => {
+    const failing: RoutingProvider = {
+      route: async () => {
+        throw new Error('Google caído');
+      },
+      matrix: async () => [],
+    };
+    const { say, share } = chat('5215500000010', { routing: failing });
+    await say('Hola');
+    await share(ZOCALO);
+    await say('ninguna');
+    const out = await share(DESTINO);
+    expect(bodyOf(out[0])).toContain('No pudimos calcular la tarifa');
+  });
+
+  it('estado de entrega actualiza el mensaje saliente', async () => {
+    await WaMessage.create({ waMessageId: 'wamid.salida', direction: 'out', type: 'text' });
+    const { deps } = chat('5215500000011');
+    await processInbound(
+      { kind: 'status', status: { id: 'wamid.salida', status: 'read', recipient: '525500000011' } },
+      deps,
+    );
+    expect((await WaMessage.findOne({ waMessageId: 'wamid.salida' }))!.deliveryStatus).toBe('read');
+  });
+});
+
+describe('cliente de WhatsApp', () => {
+  const config = { phoneNumberId: 'PHONE_ID', accessToken: 'TOKEN', graphVersion: 'v25.0' };
+
+  it('reintenta errores 5xx y registra el mensaje enviado', async () => {
+    const calls: { url: string; body: string }[] = [];
+    const http = (async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body) });
+      return calls.length === 1
+        ? new Response('{}', { status: 503 })
+        : new Response(JSON.stringify({ messages: [{ id: 'wamid.enviado' }] }), { status: 200 });
+    }) as typeof fetch;
+
+    await new WhatsAppClient(config, http, [0, 0]).send('5215512345678', {
+      type: 'text',
+      body: 'Hola',
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.url).toBe('https://graph.facebook.com/v25.0/PHONE_ID/messages');
+    expect(JSON.parse(calls[0]!.body).to).toBe('525512345678');
+    expect(await WaMessage.findOne({ waMessageId: 'wamid.enviado' })).toMatchObject({
+      direction: 'out',
+      type: 'text',
+    });
+  });
+
+  it('no reintenta errores 4xx (ej. número fuera de la lista de prueba)', async () => {
+    let calls = 0;
+    const http = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { code: 131030 } }), { status: 400 });
+    }) as typeof fetch;
+
+    await expect(
+      new WhatsAppClient(config, http, [0, 0]).send('525512345678', { type: 'text', body: 'Hola' }),
+    ).rejects.toBeInstanceOf(WhatsAppApiError);
+    expect(calls).toBe(1);
+  });
+});

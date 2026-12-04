@@ -10,6 +10,12 @@ const SettingsSchema = new Schema(
     offerTimeoutS: { type: Number, default: 20 },
     maxCandidates: { type: Number, default: 5 },
     gpsStaleS: { type: Number, default: 60 },
+    /** Zona horaria de la flota: el contenedor corre en UTC (recargo nocturno). */
+    timezone: { type: String, default: 'America/Mexico_City' },
+    /** Ciudad que se agrega a las direcciones escritas para geocodificarlas, ej. "Pachuca, Hgo.". */
+    serviceArea: { type: String, default: '' },
+    /** Si es false, el cliente puede pedir el taxi sin destino ("se cobra por taxímetro"). */
+    requireDestination: { type: Boolean, default: false },
     fare: {
       base: { type: Number, default: 15 },
       perKm: { type: Number, default: 9 },
