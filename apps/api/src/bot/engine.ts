@@ -214,7 +214,12 @@ class Conversation {
     if (!this.deps.geocoder) return null;
     try {
       const settings = await getSettings();
-      return await this.deps.geocoder.geocode(address, settings.serviceArea);
+      const b = settings.serviceBounds;
+      const bounds =
+        b?.south != null && b.west != null && b.north != null && b.east != null
+          ? { south: b.south, west: b.west, north: b.north, east: b.east }
+          : undefined;
+      return await this.deps.geocoder.geocode(address, { area: settings.serviceArea, bounds });
     } catch (err) {
       this.deps.log?.error({ err }, 'geocoding falló');
       return null;

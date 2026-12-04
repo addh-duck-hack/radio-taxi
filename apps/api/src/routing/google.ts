@@ -1,4 +1,12 @@
-import type { Geocoder, GeocodeResult, LatLng, RouteLeg, RoutingProvider } from './types.js';
+import {
+  inBounds,
+  type GeocodeOptions,
+  type Geocoder,
+  type GeocodeResult,
+  type LatLng,
+  type RouteLeg,
+  type RoutingProvider,
+} from './types.js';
 
 /**
  * Google Routes API (SKUs Essentials: sin tráfico en tiempo real, 10k gratis/mes cada uno)
@@ -86,16 +94,23 @@ export class GoogleGeocoder implements Geocoder {
     private http: Fetch = fetch,
   ) {}
 
-  async geocode(address: string, area = ''): Promise<GeocodeResult | null> {
-    const query = area ? `${address}, ${area}` : address;
-    const url = new URL(GEOCODE_URL);
-    url.search = new URLSearchParams({
-      address: query,
+  async geocode(
+    address: string,
+    { area, bounds }: GeocodeOptions = {},
+  ): Promise<GeocodeResult | null> {
+    const params = new URLSearchParams({
+      address: area ? `${address}, ${area}` : address,
       key: this.apiKey,
       language: 'es',
       region: 'mx',
       components: 'country:MX',
-    }).toString();
+    });
+    // Sesgo (no filtro): Google prefiere resultados dentro del rectángulo
+    if (bounds) {
+      params.set('bounds', `${bounds.south},${bounds.west}|${bounds.north},${bounds.east}`);
+    }
+    const url = new URL(GEOCODE_URL);
+    url.search = params.toString();
 
     const res = await this.http(url, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`Google Geocoding ${res.status}`);
@@ -113,11 +128,18 @@ export class GoogleGeocoder implements Geocoder {
       throw new Error(`Google Geocoding ${data.status}: ${data.error_message ?? ''}`);
     }
 
-    const r = data.results[0]!;
+    // El primero dentro de la zona de servicio; si ninguno, el primero (se marcará aproximado)
+    const r =
+      data.results.find((x) => !bounds || inBounds(x.geometry.location, bounds)) ??
+      data.results[0]!;
+    const location = { lat: r.geometry.location.lat, lng: r.geometry.location.lng };
     return {
-      location: { lat: r.geometry.location.lat, lng: r.geometry.location.lng },
+      location,
       formattedAddress: r.formatted_address,
-      approximate: Boolean(r.partial_match) || r.geometry.location_type === 'APPROXIMATE',
+      approximate:
+        Boolean(r.partial_match) ||
+        r.geometry.location_type === 'APPROXIMATE' ||
+        (bounds !== undefined && !inBounds(location, bounds)),
     };
   }
 }

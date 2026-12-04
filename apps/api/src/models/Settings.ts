@@ -12,8 +12,14 @@ const SettingsSchema = new Schema(
     gpsStaleS: { type: Number, default: 60 },
     /** Zona horaria de la flota: el contenedor corre en UTC (recargo nocturno). */
     timezone: { type: String, default: 'America/Mexico_City' },
-    /** Ciudad que se agrega a las direcciones escritas para geocodificarlas, ej. "Pachuca, Hgo.". */
+    /** Texto que se agrega a las direcciones escritas para geocodificarlas, ej. "Hidalgo". */
     serviceArea: { type: String, default: '' },
+    /**
+     * Rectángulo de la zona de servicio: Google prefiere direcciones dentro de él y las de fuera
+     * se marcan como aproximadas. Ej. Pachuca + Mineral de la Reforma:
+     * { south: 20.0, west: -98.85, north: 20.2, east: -98.58 }
+     */
+    serviceBounds: { south: Number, west: Number, north: Number, east: Number },
     /** Si es false, el cliente puede pedir el taxi sin destino ("se cobra por taxímetro"). */
     requireDestination: { type: Boolean, default: false },
     fare: {

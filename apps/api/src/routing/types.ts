@@ -26,10 +26,27 @@ export interface GeocodeResult {
   approximate: boolean;
 }
 
-export interface Geocoder {
-  /** @param area ciudad que se agrega a la búsqueda (Settings.serviceArea), ej. "Pachuca, Hgo." */
-  geocode(address: string, area?: string): Promise<GeocodeResult | null>;
+/** Rectángulo de la zona de servicio (grados). */
+export interface Bounds {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
 }
+
+export interface GeocodeOptions {
+  /** Texto que se agrega a la búsqueda (Settings.serviceArea), ej. "Hidalgo". */
+  area?: string;
+  /** Zona de servicio (Settings.serviceBounds): se prefieren resultados dentro de ella. */
+  bounds?: Bounds;
+}
+
+export interface Geocoder {
+  geocode(address: string, opts?: GeocodeOptions): Promise<GeocodeResult | null>;
+}
+
+export const inBounds = ({ lat, lng }: LatLng, b: Bounds) =>
+  lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
 
 /** GeoJSON Point ([lng, lat]) ↔ LatLng */
 export const toPoint = ({ lat, lng }: LatLng) => ({

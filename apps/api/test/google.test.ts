@@ -83,7 +83,9 @@ describe('Google Geocoding', () => {
         },
       ],
     });
-    const r = await new GoogleGeocoder('KEY', http).geocode('Av Juarez 10', 'Pachuca, Hgo.');
+    const r = await new GoogleGeocoder('KEY', http).geocode('Av Juarez 10', {
+      area: 'Pachuca, Hgo.',
+    });
 
     expect(r).toEqual({
       location: { lat: 20.12, lng: -98.73 },
@@ -93,6 +95,40 @@ describe('Google Geocoding', () => {
     const url = new URL(calls[0]!.url);
     expect(url.searchParams.get('address')).toBe('Av Juarez 10, Pachuca, Hgo.');
     expect(url.searchParams.get('components')).toBe('country:MX');
+  });
+
+  it('con zona de servicio: manda bounds, prefiere resultados dentro y marca los de fuera', async () => {
+    const zona = { south: 20.0, west: -98.85, north: 20.2, east: -98.58 };
+    const result = (address: string, lat: number, lng: number) => ({
+      formatted_address: address,
+      geometry: { location: { lat, lng }, location_type: 'ROOFTOP' },
+    });
+
+    const { http, calls } = fakeFetch({
+      status: 'OK',
+      results: [
+        result('Av. Juárez 10, Toluca, Méx.', 19.29, -99.65),
+        result('Av. Juárez 10, Pachuquilla, Mineral de la Reforma, Hgo.', 20.11, -98.69),
+      ],
+    });
+    const r = await new GoogleGeocoder('KEY', http).geocode('Av Juarez 10', {
+      area: 'Hidalgo',
+      bounds: zona,
+    });
+    expect(new URL(calls[0]!.url).searchParams.get('bounds')).toBe('20,-98.85|20.2,-98.58');
+    expect(r).toMatchObject({
+      formattedAddress: 'Av. Juárez 10, Pachuquilla, Mineral de la Reforma, Hgo.',
+      approximate: false,
+    });
+
+    const fuera = fakeFetch({
+      status: 'OK',
+      results: [result('Av. Juárez 10, Toluca, Méx.', 19.29, -99.65)],
+    });
+    const r2 = await new GoogleGeocoder('KEY', fuera.http).geocode('Av Juarez 10', {
+      bounds: zona,
+    });
+    expect(r2!.approximate).toBe(true);
   });
 
   it('ZERO_RESULTS → null; otros errores lanzan excepción', async () => {
