@@ -76,6 +76,8 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `POST /drivers`, `PATCH /drivers/:id`                         | admin                    |
 | `GET /vehicles` · `POST`, `PATCH /vehicles/:id`               | admin, operadora · admin |
 | `GET/POST /shifts`, `POST /shifts/:id/end`                    | admin, operadora         |
+| `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`      | admin                    |
+| `GET /payment-methods` · `PUT /payment-methods`               | admin, operadora · admin |
 
 ### Webhook de WhatsApp (fuera de `/api/v1`)
 

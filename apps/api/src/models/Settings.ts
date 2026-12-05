@@ -1,5 +1,15 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
+import { DEFAULT_PAYMENT_METHODS, type PaymentMethod } from '@radiotaxi/shared';
 import { cleanJSON } from '../lib/toJSON.js';
+
+const PaymentMethodSchema = new Schema(
+  {
+    key: { type: String, required: true },
+    label: { type: String, required: true },
+    active: { type: Boolean, default: true },
+  },
+  { _id: false },
+);
 
 /** Documento único con la configuración de despacho y tarifas. */
 const SettingsSchema = new Schema(
@@ -22,6 +32,11 @@ const SettingsSchema = new Schema(
     serviceBounds: { south: Number, west: Number, north: Number, east: Number },
     /** Si es false, el cliente puede pedir el taxi sin destino ("se cobra por taxímetro"). */
     requireDestination: { type: Boolean, default: false },
+    /** Métodos que ofrece el bot. Solo se desactivan, no se borran. */
+    paymentMethods: {
+      type: [PaymentMethodSchema],
+      default: () => DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m })),
+    },
     fare: {
       base: { type: Number, default: 15 },
       perKm: { type: Number, default: 9 },
@@ -39,6 +54,14 @@ cleanJSON(SettingsSchema);
 
 export type SettingsDoc = InferSchemaType<typeof SettingsSchema>;
 export const Settings = model('Settings', SettingsSchema);
+
+/** Métodos de pago configurados (los de fábrica si el documento es anterior a este campo). */
+export function paymentMethodsOf(settings: { paymentMethods?: PaymentMethod[] | null }) {
+  const methods = settings.paymentMethods;
+  return methods?.length
+    ? methods.map(({ key, label, active }) => ({ key, label, active }))
+    : DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m }));
+}
 
 export async function getSettings() {
   return Settings.findOneAndUpdate(

@@ -8,6 +8,8 @@ import { userRoutes } from './routes/users.js';
 import { driverRoutes } from './routes/drivers.js';
 import { vehicleRoutes } from './routes/vehicles.js';
 import { shiftRoutes } from './routes/shifts.js';
+import { botMessageRoutes } from './routes/botMessages.js';
+import { paymentMethodRoutes } from './routes/paymentMethods.js';
 import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
 export interface AppExtras {
@@ -41,6 +43,8 @@ export async function buildApp(
       await api.register(driverRoutes, { prefix: '/drivers' });
       await api.register(vehicleRoutes, { prefix: '/vehicles' });
       await api.register(shiftRoutes, { prefix: '/shifts' });
+      await api.register(botMessageRoutes, { prefix: '/bot-messages' });
+      await api.register(paymentMethodRoutes, { prefix: '/payment-methods' });
     },
     { prefix: '/api/v1' },
   );

@@ -1,4 +1,5 @@
 import type { Types } from 'mongoose';
+import { WA_LIMITS } from '@radiotaxi/shared';
 import type { WhatsAppConfig } from '../config.js';
 import { WaMessage } from '../models/index.js';
 import { toSendableNumber } from './phone.js';
@@ -37,14 +38,18 @@ export function toGraphPayload(to: string, msg: OutgoingMessage) {
   };
   switch (msg.type) {
     case 'text':
-      return { ...base, type: 'text', text: { body: msg.body, preview_url: false } };
+      return {
+        ...base,
+        type: 'text',
+        text: { body: msg.body.slice(0, WA_LIMITS.text), preview_url: false },
+      };
     case 'buttons':
       return {
         ...base,
         type: 'interactive',
         interactive: {
           type: 'button',
-          body: { text: msg.body },
+          body: { text: msg.body.slice(0, WA_LIMITS.interactiveBody) },
           action: {
             buttons: msg.buttons.slice(0, 3).map((b) => ({
               type: 'reply',
@@ -59,7 +64,7 @@ export function toGraphPayload(to: string, msg: OutgoingMessage) {
         type: 'interactive',
         interactive: {
           type: 'list',
-          body: { text: msg.body },
+          body: { text: msg.body.slice(0, WA_LIMITS.interactiveBody) },
           action: {
             button: msg.button.slice(0, 20),
             sections: [
@@ -80,7 +85,7 @@ export function toGraphPayload(to: string, msg: OutgoingMessage) {
         type: 'interactive',
         interactive: {
           type: 'location_request_message',
-          body: { text: msg.body },
+          body: { text: msg.body.slice(0, WA_LIMITS.interactiveBody) },
           action: { name: 'send_location' },
         },
       };

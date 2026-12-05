@@ -42,7 +42,8 @@ const RideSchema = new Schema(
     durationS: Number,
     fareEstimate: Number,
     fareFinal: Number,
-    paymentMethod: { type: String, enum: ['cash', 'card', 'transfer'] },
+    /** Clave de Settings.paymentMethods (ej. "cash"); sin enum porque se pueden agregar métodos. */
+    paymentMethod: String,
     status: { type: String, enum: RIDE_STATUSES, default: 'draft', index: true },
     statusTimes: { type: Map, of: Date, default: () => new Map() },
     driver: { type: Schema.Types.ObjectId, ref: 'Driver' },

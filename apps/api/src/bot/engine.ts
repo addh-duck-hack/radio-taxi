@@ -1,14 +1,15 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { Types } from 'mongoose';
 import { canTransition, type RideStatus } from '@radiotaxi/shared';
-import { Customer, Ride, WaMessage, getSettings } from '../models/index.js';
+import { Customer, Ride, WaMessage, getSettings, paymentMethodsOf } from '../models/index.js';
 import { estimateFare } from '../fare/estimate.js';
 import { transitionRide } from '../rides/transition.js';
 import { fromPoint, toPoint, type Geocoder, type RoutingProvider } from '../routing/types.js';
 import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
 import { nationalNumber } from '../whatsapp/phone.js';
-import { PAYMENT_LABELS, RIDE_STATUS_LABELS, msg } from './messages.js';
+import { PAY_PREFIX, RIDE_STATUS_LABELS, botMessages, type BotMessages } from './messages.js';
+import { getBotTexts } from './texts.js';
 import type { BotSession, Place, SessionStore } from './session.js';
 
 export interface BotDeps {
@@ -79,7 +80,9 @@ export async function handleIncomingMessage(m: IncomingMessage, deps: BotDeps): 
     // reintento de la cola procese el mensaje desde el mismo paso.
     const before = await deps.sessions.get(m.from);
     try {
-      await new Conversation(m.from, customer._id, deps).handle(m.content);
+      await new Conversation(m.from, customer._id, customer.name ?? undefined, deps).handle(
+        m.content,
+      );
     } catch (err) {
       if (before) await deps.sessions.set(m.from, before);
       else await deps.sessions.delete(m.from);
@@ -91,10 +94,13 @@ export async function handleIncomingMessage(m: IncomingMessage, deps: BotDeps): 
 
 class Conversation {
   private now: () => Date;
+  /** Mensajes con los textos configurados en el panel (se cargan al empezar `handle`). */
+  private msg!: BotMessages;
 
   constructor(
     private waId: string,
     private customerId: Types.ObjectId,
+    private customerName: string | undefined,
     private deps: BotDeps,
   ) {
     this.now = deps.now ?? (() => new Date());
@@ -109,6 +115,7 @@ class Conversation {
   }
 
   async handle(content: IncomingContent) {
+    this.msg = botMessages(await getBotTexts());
     const text = content.kind === 'text' ? normalize(content.text) : '';
     const replyId = content.kind === 'reply' ? content.id : '';
 
@@ -116,13 +123,13 @@ class Conversation {
       return this.cancel();
     }
     if (HUMAN_WORDS.has(text)) return this.requestHuman();
-    if (content.kind === 'unsupported') return this.send(msg.unsupported());
+    if (content.kind === 'unsupported') return this.send(this.msg.unsupported());
 
     const session = await this.deps.sessions.get(this.waId);
     if (!session) {
       const active = await Ride.findOne({ customer: this.customerId, status: { $in: ACTIVE } });
       if (active)
-        return this.send(msg.activeRide(RIDE_STATUS_LABELS[active.status] ?? active.status));
+        return this.send(this.msg.activeRide(RIDE_STATUS_LABELS[active.status] ?? active.status));
       return this.start();
     }
 
@@ -148,7 +155,12 @@ class Conversation {
 
   // ── Inicio ────────────────────────────────────────────────────────────
 
+  /** @param skipLastOrigin "Cambiar" en el resumen: sin bienvenida ni dirección anterior. */
   private async start({ skipLastOrigin = false } = {}) {
+    if (!skipLastOrigin) {
+      const welcome = this.msg.welcome(this.customerName);
+      if (welcome) await this.send(welcome);
+    }
     const customer = await Customer.findById(this.customerId);
     const last = customer?.lastOrigin;
     if (!skipLastOrigin && last?.location?.coordinates?.length) {
@@ -160,10 +172,10 @@ class Conversation {
           references: last.references ?? undefined,
         },
       });
-      return this.send(msg.confirmLastOrigin(last.text ?? 'Ubicación de la vez pasada'));
+      return this.send(this.msg.confirmLastOrigin(last.text ?? 'Ubicación de la vez pasada'));
     }
     await this.save({ step: 'origin' });
-    return this.send(msg.askOrigin());
+    return this.send(this.msg.askOrigin());
   }
 
   private async onConfirmLastOrigin(s: BotSession, c: IncomingContent) {
@@ -172,7 +184,7 @@ class Conversation {
     }
     if (c.kind === 'reply' && c.id === 'last_origin_no') {
       await this.save({ step: 'origin' });
-      return this.send(msg.askOriginAgain());
+      return this.send(this.msg.askOriginAgain());
     }
     // Mandó directamente otra ubicación o dirección
     return this.onOrigin({ step: 'origin' }, c);
@@ -185,10 +197,10 @@ class Conversation {
       s.origin = { location: { lat: c.lat, lng: c.lng }, text: placeText(c) };
       s.step = 'references';
       await this.save(s);
-      return this.send(msg.askReferences());
+      return this.send(this.msg.askReferences());
     }
     if (c.kind === 'text') return this.geocodeAndConfirm(s, c.text, 'origin_confirm');
-    return this.send(msg.askOriginAgain());
+    return this.send(this.msg.askOriginAgain());
   }
 
   private async geocodeAndConfirm(
@@ -197,7 +209,7 @@ class Conversation {
     step: 'origin_confirm' | 'destination_confirm',
   ) {
     const found = await this.geocode(address);
-    if (!found) return this.send(msg.addressNotFound());
+    if (!found) return this.send(this.msg.addressNotFound());
     s.pending = found;
     s.step = step;
     await this.save(s);
@@ -207,7 +219,7 @@ class Conversation {
       lng: found.location.lng,
       address: found.formattedAddress,
     });
-    return this.send(msg.isThisThePlace(found.formattedAddress, found.approximate));
+    return this.send(this.msg.isThisThePlace(found.formattedAddress, found.approximate));
   }
 
   private async geocode(address: string) {
@@ -235,7 +247,7 @@ class Conversation {
         s.origin = place;
         s.step = 'references';
         await this.save(s);
-        return this.send(msg.askReferences());
+        return this.send(this.msg.askReferences());
       }
       s.destination = place;
       return this.afterDestination(s);
@@ -244,7 +256,7 @@ class Conversation {
       delete s.pending;
       s.step = which;
       await this.save(s);
-      return which === 'origin' ? this.send(msg.askOriginAgain()) : this.askDestination(s);
+      return which === 'origin' ? this.send(this.msg.askOriginAgain()) : this.askDestination(s);
     }
     // Escribió otra dirección o compartió ubicación: se toma como nuevo intento
     delete s.pending;
@@ -254,7 +266,7 @@ class Conversation {
   // ── Referencias ───────────────────────────────────────────────────────
 
   private async onReferences(s: BotSession, c: IncomingContent) {
-    if (c.kind !== 'text' || !s.origin) return this.send(msg.askReferences());
+    if (c.kind !== 'text' || !s.origin) return this.send(this.msg.askReferences());
     const refs = c.text.trim();
     if (!NO_REFERENCES.has(normalize(refs))) s.origin.references = refs.slice(0, 300);
     return this.askDestination(s);
@@ -266,7 +278,7 @@ class Conversation {
     s.step = 'destination';
     await this.save(s);
     const settings = await getSettings();
-    return this.send(msg.askDestination(!settings.requireDestination));
+    return this.send(this.msg.askDestination(!settings.requireDestination));
   }
 
   private async onDestination(s: BotSession, c: IncomingContent) {
@@ -308,32 +320,45 @@ class Conversation {
         this.deps.log?.error({ err }, 'cálculo de ruta falló');
       }
     }
+    // Con un solo método de pago activo no se pregunta: se usa ese.
+    const methods = await activePaymentMethods();
+    if (methods.length <= 1) {
+      s.paymentMethod = methods[0]?.key;
+      s.step = 'confirm';
+      await this.save(s);
+      return this.send(await this.summary(s));
+    }
     s.step = 'payment';
     await this.save(s);
-    return this.send(msg.askPayment(s.fare, Boolean(s.noDestination)));
+    return this.send(this.msg.askPayment(s.fare, Boolean(s.noDestination), methods));
   }
 
   // ── Pago y confirmación ───────────────────────────────────────────────
 
   private async onPayment(s: BotSession, c: IncomingContent) {
-    const method = c.kind === 'reply' ? PAYMENT_IDS[c.id] : undefined;
-    if (!method) {
-      await this.send(msg.useButtons());
-      return this.send(msg.askPayment(s.fare, Boolean(s.noDestination)));
+    const methods = await activePaymentMethods();
+    const key =
+      c.kind === 'reply' && c.id.startsWith(PAY_PREFIX) ? c.id.slice(PAY_PREFIX.length) : '';
+    // Un método desactivado mientras el cliente elegía también se rechaza
+    if (!methods.some((m) => m.key === key)) {
+      await this.send(this.msg.useButtons());
+      return this.send(this.msg.askPayment(s.fare, Boolean(s.noDestination), methods));
     }
-    s.paymentMethod = method;
+    s.paymentMethod = key;
     s.step = 'confirm';
     await this.save(s);
-    return this.send(this.summary(s));
+    return this.send(await this.summary(s));
   }
 
-  private summary(s: BotSession) {
-    return msg.summary({
+  private async summary(s: BotSession) {
+    const all = paymentMethodsOf(await getSettings());
+    return this.msg.summary({
       origin: s.origin?.text ?? 'Ubicación compartida',
       references: s.origin?.references,
       destination: s.destination?.text,
       fare: s.fare,
-      payment: PAYMENT_LABELS[s.paymentMethod ?? 'cash'],
+      noDestination: Boolean(s.noDestination),
+      payment: all.find((m) => m.key === s.paymentMethod)?.label ?? s.paymentMethod ?? '',
     });
   }
 
@@ -343,8 +368,8 @@ class Conversation {
       await this.deps.sessions.delete(this.waId);
       return this.start({ skipLastOrigin: true });
     }
-    await this.send(msg.useButtons());
-    return this.send(this.summary(s));
+    await this.send(this.msg.useButtons());
+    return this.send(await this.summary(s));
   }
 
   private async createRide(s: BotSession) {
@@ -378,7 +403,7 @@ class Conversation {
     await this.deps.sessions.delete(this.waId);
     // El viaje ya existe: si falla el aviso no se reintenta (duplicaría el pedido).
     await this.deps.sender
-      .send(this.waId, msg.rideCreated(), { customer: this.customerId, ride: ride._id })
+      .send(this.waId, this.msg.rideCreated(), { customer: this.customerId, ride: ride._id })
       .catch((err) =>
         this.deps.log?.error({ err, ride: ride.id }, 'no se pudo confirmar el pedido'),
       );
@@ -392,12 +417,12 @@ class Conversation {
 
     const ride = await Ride.findOne({ customer: this.customerId, status: { $in: ACTIVE } });
     if (ride) {
-      if (!canTransition(ride.status, 'cancelled')) return this.send(msg.cannotCancel());
+      if (!canTransition(ride.status, 'cancelled')) return this.send(this.msg.cannotCancel());
       const updated = await transitionRide(ride, 'cancelled', 'customer');
-      if (!updated) return this.send(msg.cannotCancel()); // cambió de estado en ese momento
-      return this.send(msg.cancelled());
+      if (!updated) return this.send(this.msg.cannotCancel()); // cambió de estado en ese momento
+      return this.send(this.msg.cancelled());
     }
-    return this.send(hadSession ? msg.cancelled() : msg.nothingToCancel());
+    return this.send(hadSession ? this.msg.cancelled() : this.msg.nothingToCancel());
   }
 
   private async requestHuman() {
@@ -406,15 +431,13 @@ class Conversation {
       { needsHuman: true, needsHumanAt: this.now() },
     );
     // Fase 5: avisar al panel por Socket.IO (chat:human_requested).
-    return this.send(msg.humanRequested());
+    return this.send(this.msg.humanRequested());
   }
 }
 
-const PAYMENT_IDS: Record<string, BotSession['paymentMethod']> = {
-  pay_cash: 'cash',
-  pay_card: 'card',
-  pay_transfer: 'transfer',
-};
+async function activePaymentMethods() {
+  return paymentMethodsOf(await getSettings()).filter((m) => m.active);
+}
 
 function placeText(c: Extract<IncomingContent, { kind: 'location' }>) {
   if (c.name && c.address) return `${c.name}, ${c.address}`;

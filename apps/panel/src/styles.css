@@ -196,3 +196,179 @@ td.actions button + button {
     overflow-x: auto;
   }
 }
+
+/* ── Bot de WhatsApp ─────────────────────────────────────────────── */
+.small {
+  font-size: 13px;
+}
+.ok {
+  color: #1e7b34;
+}
+code {
+  background: #eeeee8;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+button.secondary {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0 16px;
+}
+.tabs a {
+  padding: 8px 14px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tabs a.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.badge.custom {
+  background: #fff3cd;
+  color: #8a6100;
+  margin-left: 8px;
+}
+
+.bot-messages {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.msg-nav {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.msg-nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.msg-nav a:hover {
+  color: var(--text);
+}
+.group-title {
+  margin: 28px 0 0;
+  scroll-margin-top: 16px;
+}
+
+.msg-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+}
+.msg-form header {
+  display: flex;
+  align-items: center;
+}
+.msg-form h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.msg-form p {
+  margin: 4px 0 10px;
+}
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  resize: vertical;
+}
+.msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.counter {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 8px;
+}
+.counter.over {
+  color: var(--error);
+  font-weight: 600;
+}
+.chip {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+.msg-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+/* Vista previa estilo WhatsApp */
+.msg-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wa-chat {
+  background: #efeae2;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 80px;
+}
+.wa-bubble {
+  background: #fff;
+  border-radius: 0 8px 8px 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13);
+  overflow-wrap: anywhere;
+}
+.wa-button {
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+  color: #027eb5;
+  font-size: 14px;
+  box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13);
+}
+
+@media (max-width: 900px) {
+  .bot-messages,
+  .msg-editor {
+    grid-template-columns: 1fr;
+  }
+  .msg-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

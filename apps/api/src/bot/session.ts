@@ -28,7 +28,8 @@ export interface BotSession {
   pending?: GeocodeResult;
   route?: { distanceM: number; durationS: number };
   fare?: number;
-  paymentMethod?: 'cash' | 'card' | 'transfer';
+  /** Clave de Settings.paymentMethods. */
+  paymentMethod?: string;
 }
 
 export interface SessionStore {

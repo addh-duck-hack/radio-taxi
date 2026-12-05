@@ -4,9 +4,12 @@ import { LoginPage } from './pages/LoginPage';
 import { DriversPage } from './pages/DriversPage';
 import { VehiclesPage } from './pages/VehiclesPage';
 import { ShiftsPage } from './pages/ShiftsPage';
+import { BotPage } from './pages/BotPage';
 
 export function App() {
   const { user, loading, logout } = useAuth();
+
+  const isAdmin = user?.role === 'admin';
 
   if (loading) return <p className="center">Cargando…</p>;
   if (!user) {
@@ -25,6 +28,7 @@ export function App() {
           <NavLink to="/turnos">Turnos</NavLink>
           <NavLink to="/conductores">Conductores</NavLink>
           <NavLink to="/unidades">Unidades</NavLink>
+          {isAdmin && <NavLink to="/bot">Bot de WhatsApp</NavLink>}
         </nav>
         <span className="spacer" />
         <span className="muted">
@@ -39,6 +43,7 @@ export function App() {
           <Route path="/turnos" element={<ShiftsPage />} />
           <Route path="/conductores" element={<DriversPage />} />
           <Route path="/unidades" element={<VehiclesPage />} />
+          {isAdmin && <Route path="/bot/*" element={<BotPage />} />}
           <Route path="*" element={<Navigate to="/turnos" replace />} />
         </Routes>
       </main>

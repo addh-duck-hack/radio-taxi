@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { handleIncomingMessage, type BotDeps } from '../src/bot/engine.js';
 import { MemorySessionStore } from '../src/bot/session.js';
-import { Customer, Ride, WaMessage } from '../src/models/index.js';
+import { DEFAULT_PAYMENT_METHODS } from '@radiotaxi/shared';
+import { BotText, Customer, Ride, Settings, WaMessage } from '../src/models/index.js';
+import { invalidateBotTexts } from '../src/bot/texts.js';
 import { processInbound } from '../src/queue/inbound.js';
 import type { Geocoder, RoutingProvider } from '../src/routing/types.js';
 import { WhatsAppApiError, WhatsAppClient, type OutgoingMessage } from '../src/whatsapp/client.js';
@@ -67,6 +69,11 @@ function chat(waId: string, overrides: Partial<BotDeps> = {}) {
 const bodyOf = (m: OutgoingMessage | undefined) => (m && 'body' in m ? m.body : '');
 const buttonIds = (m: OutgoingMessage | undefined) =>
   m?.type === 'buttons' ? m.buttons.map((b) => b.id) : [];
+const buttonTitles = (m: OutgoingMessage | undefined) =>
+  m?.type === 'buttons' ? m.buttons.map((b) => b.title) : [];
+
+const setPaymentMethods = (methods: { key: string; label: string; active: boolean }[]) =>
+  Settings.findOneAndUpdate({ key: 'global' }, { paymentMethods: methods }, { upsert: true });
 
 describe('bot: pedido completo', () => {
   it('ubicación → referencias → destino escrito → pago → confirmar crea el viaje en revisión', async () => {
@@ -74,7 +81,11 @@ describe('bot: pedido completo', () => {
     const { say, tap, share } = chat(waId);
 
     let out = await say('Hola');
-    expect(out[0]!.type).toBe('location_request');
+    expect(out[0]).toEqual({
+      type: 'text',
+      body: '¡Hola! 🚕 Bienvenido a nuestro servicio de taxi.',
+    });
+    expect(out[1]!.type).toBe('location_request');
 
     out = await share(ZOCALO, 'Plaza de la Constitución');
     expect(bodyOf(out[0])).toContain('referencia');
@@ -87,11 +98,9 @@ describe('bot: pedido completo', () => {
     expect(out[0]!.type).toBe('location'); // pin en el mapa
     expect(buttonIds(out[1])).toEqual(['place_yes', 'place_no']);
 
+    // Solo Efectivo está activo (de fábrica): no pregunta la forma de pago, va al resumen
     out = await tap('place_yes');
-    expect(bodyOf(out[0])).toContain('$100'); // 6.2 km, 14 min al mediodía
-    expect(buttonIds(out[0])).toEqual(['pay_cash', 'pay_card', 'pay_transfer']);
-
-    out = await tap('pay_cash');
+    expect(bodyOf(out[0])).toContain('~$100'); // 6.2 km, 14 min al mediodía
     expect(bodyOf(out[0])).toContain('Portón azul');
     expect(bodyOf(out[0])).toContain('Efectivo');
     expect(buttonIds(out[0])).toEqual(['confirm_yes', 'confirm_change', 'confirm_cancel']);
@@ -138,23 +147,23 @@ describe('bot: pedido completo', () => {
     const { say, tap } = chat(waId);
 
     let out = await say('Buenas');
-    expect(buttonIds(out[0])).toEqual(['last_origin_yes', 'last_origin_no']);
-    expect(bodyOf(out[0])).toContain('Plaza de la Constitución');
+    expect(bodyOf(out[0])).toContain('Bienvenido');
+    expect(buttonIds(out[1])).toEqual(['last_origin_yes', 'last_origin_no']);
+    expect(bodyOf(out[1])).toContain('Plaza de la Constitución');
 
     out = await tap('last_origin_yes');
     expect(out[0]!.type).toBe('location_request'); // pregunta el destino
 
     out = await say('Sin destino');
-    expect(bodyOf(out[0])).toContain('taxímetro');
+    expect(bodyOf(out[0])).toContain('Tarifa: por taxímetro');
 
-    await tap('pay_card');
     await tap('confirm_yes');
 
     const customer = await Customer.findOne({ waId });
     const ride = await Ride.findOne({ customer: customer!._id, status: 'pending_review' });
     expect(ride!.destination).toBeUndefined();
     expect(ride!.fareEstimate).toBeUndefined();
-    expect(ride!.paymentMethod).toBe('card');
+    expect(ride!.paymentMethod).toBe('cash');
     expect(ride!.origin.references).toBe('Portón azul, frente a la farmacia');
   });
 });
@@ -164,7 +173,7 @@ describe('bot: casos especiales', () => {
     const { say, outbox } = chat('5215500000002');
     await say('Hola', 'wamid.repetido');
     await say('Hola', 'wamid.repetido');
-    expect(outbox).toHaveLength(1);
+    expect(outbox).toHaveLength(2); // bienvenida + pedir ubicación, una sola vez
     expect(await WaMessage.countDocuments({ waMessageId: 'wamid.repetido' })).toBe(1);
   });
 
@@ -190,10 +199,10 @@ describe('bot: casos especiales', () => {
 
     fail = false;
     await handleIncomingMessage(message, deps); // reintento de BullMQ
-    expect(outbox).toHaveLength(1);
-    expect(outbox[0]!.type).toBe('location_request'); // sigue en el saludo, no tomó "Hola" como dirección
+    expect(outbox).toHaveLength(2);
+    expect(outbox[1]!.type).toBe('location_request'); // sigue en el saludo, no tomó "Hola" como dirección
     await handleIncomingMessage(message, deps); // reenvío de Meta ya atendido
-    expect(outbox).toHaveLength(1);
+    expect(outbox).toHaveLength(2);
   });
 
   it('si falla el aviso final, el viaje no se duplica', async () => {
@@ -211,7 +220,6 @@ describe('bot: casos especiales', () => {
     await share(ZOCALO);
     await say('no');
     await say('sin destino');
-    await tap('pay_cash');
     failFinal = true;
     await tap('confirm_yes'); // no lanza error
     const customer = await Customer.findOne({ waId });
@@ -269,15 +277,14 @@ describe('bot: casos especiales', () => {
   });
 
   it('texto donde se esperan botones repite la pregunta', async () => {
-    const { say, share, tap } = chat('5215500000009');
+    const { say, share } = chat('5215500000009');
     await say('Hola');
     await share(ZOCALO);
     await say('no');
     await share(DESTINO);
-    const out = await say('efectivo');
+    const out = await say('sí');
     expect(bodyOf(out[0])).toContain('botones');
-    expect(buttonIds(out[1])).toEqual(['pay_cash', 'pay_card', 'pay_transfer']);
-    await tap('pay_cash');
+    expect(buttonIds(out[1])).toEqual(['confirm_yes', 'confirm_change', 'confirm_cancel']);
   });
 
   it('sin Google (o si falla) el pedido continúa sin tarifa', async () => {
@@ -292,7 +299,7 @@ describe('bot: casos especiales', () => {
     await share(ZOCALO);
     await say('ninguna');
     const out = await share(DESTINO);
-    expect(bodyOf(out[0])).toContain('No pudimos calcular la tarifa');
+    expect(bodyOf(out[0])).toContain('Tarifa: se la da el conductor al terminar');
   });
 
   it('estado de entrega actualiza el mensaje saliente', async () => {
@@ -303,6 +310,110 @@ describe('bot: casos especiales', () => {
       deps,
     );
     expect((await WaMessage.findOne({ waMessageId: 'wamid.salida' }))!.deliveryStatus).toBe('read');
+  });
+});
+
+describe('bot: textos configurables', () => {
+  const reset = async () => {
+    await BotText.deleteMany({});
+    invalidateBotTexts();
+  };
+
+  it('usa la bienvenida y los botones personalizados en el panel', async () => {
+    await BotText.create([
+      { key: 'welcome', body: '¡Bienvenido a Radio Taxi Pachuca, {nombre}! 🚕' },
+      {
+        key: 'confirmLastOrigin',
+        body: '¿Mismo lugar?\n📍 {direccion}',
+        buttons: { last_origin_yes: 'Sí' },
+      },
+    ]);
+    invalidateBotTexts();
+
+    const waId = '5215500000023';
+    await Customer.create({
+      waId,
+      name: 'Ana',
+      lastOrigin: {
+        text: 'Plaza de la Constitución',
+        location: { type: 'Point', coordinates: [ZOCALO.lng, ZOCALO.lat] },
+      },
+    });
+    const { say } = chat(waId);
+    const out = await say('Hola');
+    expect(bodyOf(out[0])).toBe('¡Bienvenido a Radio Taxi Pachuca, Ana! 🚕');
+    expect(bodyOf(out[1])).toBe('¿Mismo lugar?\n📍 Plaza de la Constitución');
+    expect(buttonTitles(out[1])).toEqual(['Sí', 'Otra dirección']); // el otro botón queda original
+    await say('cancelar');
+    await reset();
+  });
+
+  it('con la bienvenida vacía no se manda', async () => {
+    await BotText.create({ key: 'welcome', body: '' });
+    invalidateBotTexts();
+    const { say } = chat('5215500000020');
+    const out = await say('Hola');
+    expect(out).toHaveLength(1);
+    expect(out[0]!.type).toBe('location_request');
+    await reset();
+  });
+});
+
+describe('bot: métodos de pago', () => {
+  afterAll(() => setPaymentMethods(DEFAULT_PAYMENT_METHODS));
+
+  /** Recorre el pedido hasta el paso del pago y regresa la pregunta. */
+  async function untilPayment(waId: string) {
+    const c = chat(waId);
+    await c.say('Hola');
+    await c.share(ZOCALO);
+    await c.say('no');
+    const out = await c.share(DESTINO);
+    return { ...c, question: out[0] };
+  }
+
+  it('con 2–3 métodos activos pregunta con botones y guarda el elegido', async () => {
+    await setPaymentMethods([
+      { key: 'cash', label: 'Efectivo', active: true },
+      { key: 'card', label: 'Tarjeta', active: true },
+      { key: 'transfer', label: 'Transferencia', active: false },
+    ]);
+    const waId = '5215500000021';
+    const { tap, say, question } = await untilPayment(waId);
+    expect(bodyOf(question)).toContain('La tarifa aproximada es de *$100*');
+    expect(buttonIds(question)).toEqual(['pay:cash', 'pay:card']);
+
+    let out = await say('tarjeta'); // texto en lugar de botón
+    expect(bodyOf(out[0])).toContain('botones');
+    expect(buttonIds(out[1])).toEqual(['pay:cash', 'pay:card']);
+
+    out = await tap('pay:transfer'); // desactivado: se rechaza
+    expect(bodyOf(out[0])).toContain('botones');
+
+    out = await tap('pay:card');
+    expect(bodyOf(out[0])).toContain('Pago: Tarjeta');
+    await tap('confirm_yes');
+    const customer = await Customer.findOne({ waId });
+    expect((await Ride.findOne({ customer: customer!._id }))!.paymentMethod).toBe('card');
+  });
+
+  it('con más de 3 métodos activos usa una lista', async () => {
+    await setPaymentMethods([
+      { key: 'cash', label: 'Efectivo', active: true },
+      { key: 'card', label: 'Tarjeta', active: true },
+      { key: 'transfer', label: 'Transferencia', active: true },
+      { key: 'vales', label: 'Vales', active: true },
+    ]);
+    const { tap, question } = await untilPayment('5215500000022');
+    expect(question).toMatchObject({ type: 'list', button: 'Ver opciones' });
+    expect(question?.type === 'list' && question.rows.map((r) => r.id)).toEqual([
+      'pay:cash',
+      'pay:card',
+      'pay:transfer',
+      'pay:vales',
+    ]);
+    const out = await tap('pay:vales');
+    expect(bodyOf(out[0])).toContain('Pago: Vales');
   });
 });
 

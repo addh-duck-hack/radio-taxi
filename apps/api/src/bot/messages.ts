@@ -1,149 +1,128 @@
+import type { BotTextKey, PaymentMethod } from '@radiotaxi/shared';
 import type { OutgoingMessage } from '../whatsapp/client.js';
+import type { BotTexts } from './texts.js';
 
-/** Textos del bot en un solo lugar, para ajustarlos sin tocar la lógica. */
-
-export const PAYMENT_LABELS = {
-  cash: 'Efectivo',
-  card: 'Tarjeta',
-  transfer: 'Transferencia',
-} as const;
+/**
+ * Arma los mensajes de WhatsApp del bot a partir de los textos configurables (catálogo
+ * `BOT_TEXTS` + personalizaciones del panel). Aquí solo vive la estructura: qué botones lleva
+ * cada mensaje y con qué id; los textos se editan desde el panel.
+ */
 
 const money = (n: number) => `$${n.toLocaleString('es-MX')}`;
 
-export const msg = {
-  askOrigin: (): OutgoingMessage => ({
-    type: 'location_request',
-    body:
-      '¡Hola! 🚕 Para enviarle un taxi, compártanos *dónde lo recogemos* con el botón de abajo, ' +
-      'o escriba la dirección (calle, número y colonia).',
-  }),
+/** Prefijo de los ids de botón/fila de los métodos de pago: "pay:cash". */
+export const PAY_PREFIX = 'pay:';
 
-  askOriginAgain: (): OutgoingMessage => ({
-    type: 'location_request',
-    body: 'Compártanos su ubicación con el botón de abajo, o escriba la dirección con calle, número y colonia.',
-  }),
+export interface SummaryData {
+  origin: string;
+  references?: string;
+  destination?: string;
+  fare?: number;
+  noDestination: boolean;
+  payment: string;
+}
 
-  confirmLastOrigin: (text: string): OutgoingMessage => ({
+export function botMessages(t: BotTexts) {
+  const text = (key: BotTextKey, vars?: Record<string, string | undefined>): OutgoingMessage => ({
+    type: 'text',
+    body: t.body(key, vars),
+  });
+  const locationRequest = (body: string): OutgoingMessage => ({ type: 'location_request', body });
+  const buttons = (
+    key: BotTextKey,
+    ids: string[],
+    vars?: Record<string, string | undefined>,
+    body = t.body(key, vars),
+  ): OutgoingMessage => ({
     type: 'buttons',
-    body: `¡Hola de nuevo! 🚕 ¿Lo recogemos en la misma dirección de la vez pasada?\n\n📍 ${text}`,
-    buttons: [
-      { id: 'last_origin_yes', title: 'Sí, ahí mismo' },
-      { id: 'last_origin_no', title: 'Otra dirección' },
-    ],
-  }),
+    body,
+    buttons: ids.map((id) => ({ id, title: t.button(key, id) })),
+  });
+  const join = (...parts: string[]) => parts.filter(Boolean).join('\n\n');
 
-  isThisThePlace: (address: string, approximate: boolean): OutgoingMessage => ({
-    type: 'buttons',
-    body:
-      `¿Es aquí?\n\n📍 ${address}` +
-      (approximate
-        ? '\n\n_La ubicación es aproximada; si puede, mejor comparta su ubicación._'
-        : ''),
-    buttons: [
-      { id: 'place_yes', title: 'Sí, es aquí' },
-      { id: 'place_no', title: 'No' },
-    ],
-  }),
+  return {
+    /** null si la bienvenida está vacía (desactivada). */
+    welcome: (name?: string): OutgoingMessage | null => {
+      const body = t.body('welcome', { nombre: name });
+      return body ? { type: 'text', body } : null;
+    },
+    askOrigin: () => locationRequest(t.body('askOrigin')),
+    askOriginAgain: () => locationRequest(t.body('askOriginAgain')),
+    confirmLastOrigin: (address: string) =>
+      buttons('confirmLastOrigin', ['last_origin_yes', 'last_origin_no'], { direccion: address }),
+    activeRide: (status: string) => buttons('activeRide', ['cancel_ride'], { estado: status }),
 
-  addressNotFound: (): OutgoingMessage => ({
-    type: 'location_request',
-    body: 'No encontré esa dirección 😕. Intente con calle, número y colonia, o comparta su ubicación.',
-  }),
+    isThisThePlace: (address: string, approximate: boolean) =>
+      buttons(
+        'isThisThePlace',
+        ['place_yes', 'place_no'],
+        undefined,
+        join(
+          t.body('isThisThePlace', { direccion: address }),
+          approximate ? t.body('placeApproximate') : '',
+        ),
+      ),
+    addressNotFound: () => locationRequest(t.body('addressNotFound')),
+    askReferences: () => text('askReferences'),
 
-  askReferences: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Gracias. ¿Alguna referencia para que el conductor lo encuentre? (ej. "portón azul, frente a la farmacia")',
-  }),
+    askDestination: (optional: boolean) =>
+      locationRequest(
+        join(t.body('askDestination'), optional ? t.body('destinationOptionalNote') : ''),
+      ),
 
-  askDestination: (optional: boolean): OutgoingMessage => ({
-    type: 'location_request',
-    body:
-      '¿A dónde va? Comparta la ubicación del destino o escriba la dirección.' +
-      (optional ? '\n\nSi prefiere no indicarlo, escriba *sin destino*.' : ''),
-  }),
+    /** Botones con 2–3 métodos activos; lista con más de 3. */
+    askPayment: (
+      fare: number | undefined,
+      noDestination: boolean,
+      methods: PaymentMethod[],
+    ): OutgoingMessage => {
+      const fareInfo =
+        fare !== undefined
+          ? t.body('fareEstimate', { tarifa: money(fare) })
+          : noDestination
+            ? t.body('fareNoDestination')
+            : t.body('fareUnavailable');
+      const body = t.body('askPayment', { tarifa_info: fareInfo });
+      if (methods.length <= 3) {
+        return {
+          type: 'buttons',
+          body,
+          buttons: methods.map((m) => ({ id: PAY_PREFIX + m.key, title: m.label })),
+        };
+      }
+      return {
+        type: 'list',
+        body,
+        button: t.button('askPayment', 'list'),
+        rows: methods.map((m) => ({ id: PAY_PREFIX + m.key, title: m.label })),
+      };
+    },
 
-  askPayment: (fare: number | undefined, noDestination: boolean): OutgoingMessage => ({
-    type: 'buttons',
-    body:
-      (fare !== undefined
-        ? `La tarifa aproximada es de *${money(fare)}*.`
-        : noDestination
-          ? 'Sin destino, el viaje se cobra por taxímetro.'
-          : 'No pudimos calcular la tarifa; el conductor le dará el total al terminar.') +
-      '\n\n¿Cómo va a pagar?',
-    buttons: [
-      { id: 'pay_cash', title: PAYMENT_LABELS.cash },
-      { id: 'pay_card', title: PAYMENT_LABELS.card },
-      { id: 'pay_transfer', title: PAYMENT_LABELS.transfer },
-    ],
-  }),
+    summary: (s: SummaryData) =>
+      buttons('summary', ['confirm_yes', 'confirm_change', 'confirm_cancel'], {
+        origen: s.origin,
+        referencias: s.references || 'sin referencias',
+        destino: s.destination ?? 'sin destino',
+        tarifa:
+          s.fare !== undefined
+            ? `~${money(s.fare)}`
+            : s.noDestination
+              ? 'por taxímetro'
+              : 'se la da el conductor al terminar',
+        pago: s.payment,
+      }),
+    rideCreated: () => text('rideCreated'),
 
-  summary: (s: {
-    origin: string;
-    references?: string;
-    destination?: string;
-    fare?: number;
-    payment: string;
-  }): OutgoingMessage => ({
-    type: 'buttons',
-    body: [
-      '*Su pedido:*',
-      `📍 Recoger en: ${s.origin}`,
-      s.references ? `📝 Referencias: ${s.references}` : null,
-      `🏁 Destino: ${s.destination ?? 'sin destino'}`,
-      `💵 Tarifa: ${s.fare !== undefined ? `~${money(s.fare)}` : 'por taxímetro'}`,
-      `💳 Pago: ${s.payment}`,
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    buttons: [
-      { id: 'confirm_yes', title: 'Confirmar' },
-      { id: 'confirm_change', title: 'Cambiar' },
-      { id: 'confirm_cancel', title: 'Cancelar' },
-    ],
-  }),
+    cancelled: () => text('cancelled'),
+    cannotCancel: () => text('cannotCancel'),
+    nothingToCancel: () => text('nothingToCancel'),
+    humanRequested: () => text('humanRequested'),
+    unsupported: () => text('unsupported'),
+    useButtons: () => text('useButtons'),
+  };
+}
 
-  rideCreated: (): OutgoingMessage => ({
-    type: 'text',
-    body: '✅ ¡Listo! Recibimos su pedido y estamos buscando su unidad. Le avisaremos por aquí cuando esté asignada.\n\nSi necesita cancelar, escriba *cancelar*.',
-  }),
-
-  activeRide: (status: string): OutgoingMessage => ({
-    type: 'buttons',
-    body: `Ya tiene un pedido en curso (${status}). Le avisaremos por aquí de cualquier cambio.`,
-    buttons: [{ id: 'cancel_ride', title: 'Cancelar pedido' }],
-  }),
-
-  cancelled: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Su pedido fue cancelado. Cuando necesite un taxi, escríbanos. 🚕',
-  }),
-
-  cannotCancel: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Su viaje ya está en curso y no se puede cancelar desde aquí. Escriba *operador* si necesita ayuda.',
-  }),
-
-  nothingToCancel: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'No tiene ningún pedido en curso. Cuando necesite un taxi, escríbanos. 🚕',
-  }),
-
-  humanRequested: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Una operadora le atenderá en breve por este mismo chat. 🙋‍♀️',
-  }),
-
-  unsupported: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Por ahora solo entiendo texto, botones y ubicación. 🙏',
-  }),
-
-  useButtons: (): OutgoingMessage => ({
-    type: 'text',
-    body: 'Por favor elija una de las opciones de los botones. 👆',
-  }),
-};
+export type BotMessages = ReturnType<typeof botMessages>;
 
 /** Estados del viaje como los ve el cliente. */
 export const RIDE_STATUS_LABELS: Record<string, string> = {

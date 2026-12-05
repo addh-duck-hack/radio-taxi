@@ -6,3 +6,4 @@ export * from './Customer.js';
 export * from './Ride.js';
 export * from './WaMessage.js';
 export * from './Settings.js';
+export * from './BotText.js';
