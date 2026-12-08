@@ -5,7 +5,7 @@ import { buildApp, type AppExtras } from './app.js';
 import type { BotDeps } from './bot/engine.js';
 import { RedisSessionStore } from './bot/session.js';
 import { createInboundQueue } from './queue/inbound.js';
-import { GoogleGeocoder, GoogleRouting } from './routing/google.js';
+import { GoogleGeocoder, GooglePlaces, GoogleRouting } from './routing/google.js';
 import { WhatsAppClient } from './whatsapp/client.js';
 import { expireOffers } from './rides/lifecycle.js';
 
@@ -30,6 +30,7 @@ if (wa && config.REDIS_URL) {
     sender: new WhatsAppClient(wa),
     routing: mapsKey ? new GoogleRouting(mapsKey) : null,
     geocoder: mapsKey ? new GoogleGeocoder(mapsKey) : null,
+    landmarks: mapsKey ? new GooglePlaces(mapsKey) : null,
   };
   inbound = createInboundQueue(redis, deps);
   extras.whatsapp = {

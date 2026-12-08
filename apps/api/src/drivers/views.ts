@@ -13,6 +13,7 @@ interface PlaceDoc {
   text?: string | null;
   references?: string | null;
   location?: { coordinates: number[] } | null;
+  landmark?: { name?: string | null; distanceM?: number | null } | null;
 }
 
 function place(p: PlaceDoc | null | undefined): PlaceView | null {
@@ -22,6 +23,9 @@ function place(p: PlaceDoc | null | undefined): PlaceView | null {
     text: p.text ?? undefined,
     references: p.references ?? undefined,
     ...(lat !== undefined && lng !== undefined && { lat, lng }),
+    ...(p.landmark?.name && {
+      landmark: { name: p.landmark.name, distanceM: p.landmark.distanceM ?? 0 },
+    }),
   };
 }
 

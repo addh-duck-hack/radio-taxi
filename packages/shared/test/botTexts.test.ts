@@ -8,6 +8,7 @@ import {
   templateVars,
   validateBotText,
 } from '../src/botTexts.js';
+import { landmarkLabel, shortAddress } from '../src/driverApp.js';
 import { paymentKeyFromLabel } from '../src/paymentMethods.js';
 
 describe('plantillas de mensajes', () => {
@@ -79,5 +80,29 @@ describe('métodos de pago', () => {
     expect(paymentKeyFromLabel('Vales de despensa')).toBe('vales_de_despensa');
     expect(paymentKeyFromLabel('Código QR (CoDi)')).toBe('codigo_qr_codi');
     expect(paymentKeyFromLabel('💳')).toBe('metodo');
+  });
+});
+
+describe('dirección corta para el conductor', () => {
+  it('quita CP, estado y país, y las partes repetidas', () => {
+    expect(
+      shortAddress(
+        'Blvd. Felipe Ángeles 474, Club de Golf, 42083 Pachuca de Soto, Hgo., México, Blvd. Felipe Ángeles 474, Club de Golf, 42083 Pachuca de Soto, Hgo., México',
+      ),
+    ).toBe('Blvd. Felipe Ángeles 474, Club de Golf');
+    expect(shortAddress('Plaza Juárez, Centro, Pachuca de Soto, Hgo., México')).toBe(
+      'Plaza Juárez, Centro, Pachuca de Soto',
+    );
+    expect(shortAddress('Galerías Pachuca, Galerías Pachuca, Blvd. Colosio')).toBe(
+      'Galerías Pachuca, Blvd. Colosio',
+    );
+    expect(shortAddress(undefined)).toBe('');
+  });
+
+  it('"Cerca de" o "En" según la distancia', () => {
+    expect(landmarkLabel({ name: 'Club de Golf Pachuca', distanceM: 150 })).toBe(
+      'Cerca de Club de Golf Pachuca',
+    );
+    expect(landmarkLabel({ name: 'Basílica', distanceM: 20 })).toBe('En Basílica');
   });
 });

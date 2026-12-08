@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { distanceMeters, type DriverOfferView } from '@radiotaxi/shared';
 import { km, money } from '../lib/format';
+import { PlaceCard } from '../components/PlaceCard';
 
 /** Oferta a pantalla completa con cuenta regresiva. */
 export function OfferScreen({
@@ -49,19 +50,12 @@ export function OfferScreen({
         <span style={{ width: `${(left / offer.timeoutS) * 100}%` }} />
       </div>
 
-      <section className="place">
-        <span className="tag">Recoger</span>
-        <strong>{origin.text ?? 'Ubicación compartida por el cliente'}</strong>
-        {origin.references && <span>{origin.references}</span>}
+      <PlaceCard tag="Recoger" place={origin} empty="Ubicación compartida por el cliente">
         {toPickup !== null && (
           <span className="muted">A {km(toPickup)} de usted (en línea recta)</span>
         )}
-      </section>
-
-      <section className="place">
-        <span className="tag">Destino</span>
-        <strong>{destination?.text ?? 'Sin destino: se cobra por taxímetro'}</strong>
-      </section>
+      </PlaceCard>
+      <PlaceCard tag="Destino" place={destination} empty="Sin destino: se cobra por taxímetro" />
 
       <dl className="facts">
         <div>

@@ -92,6 +92,38 @@ export interface PlaceView {
   references?: string;
   lat?: number;
   lng?: number;
+  /** Lugar conocido cerca, para ubicar la dirección de un vistazo. */
+  landmark?: { name: string; distanceM: number };
+}
+
+/** Partes de una dirección que ya no ayudan a ubicarla: CP, estado y país. */
+const ADDRESS_TAIL = /^(\d{5}\b|m[eé]xico$|hgo\.?$|hidalgo$|edo\.? ?m[eé]x\.?$|cdmx$)/i;
+
+/**
+ * Dirección corta para la pantalla del conductor: "Blvd. Felipe Ángeles 474, Club de Golf,
+ * 42083 Pachuca de Soto, Hgo., México" → "Blvd. Felipe Ángeles 474, Club de Golf". Quita
+ * también partes repetidas (WhatsApp a veces manda la dirección dos veces).
+ */
+export function shortAddress(text: string | undefined | null): string {
+  if (!text) return '';
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of text.split(',')) {
+    const part = raw.trim();
+    if (!part) continue;
+    if (ADDRESS_TAIL.test(part)) break;
+    const key = part.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(part);
+    if (parts.length === 3) break;
+  }
+  return parts.length ? parts.join(', ') : text.split(',')[0]!.trim();
+}
+
+/** "Cerca de Club de Golf Pachuca" o, si está a menos de 60 m, "En Club de Golf Pachuca". */
+export function landmarkLabel(l: { name: string; distanceM: number }) {
+  return `${l.distanceM < 60 ? 'En' : 'Cerca de'} ${l.name}`;
 }
 
 /** Oferta pendiente que ve el conductor. */

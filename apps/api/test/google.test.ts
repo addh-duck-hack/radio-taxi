@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GoogleGeocoder, GoogleRouting } from '../src/routing/google.js';
+import { GoogleGeocoder, GooglePlaces, GoogleRouting } from '../src/routing/google.js';
 
 /** fetch falso que guarda la petición y responde con `body`. */
 function fakeFetch(body: unknown, status = 200) {
@@ -143,5 +143,46 @@ describe('Google Geocoding', () => {
         'x',
       ),
     ).rejects.toThrow('REQUEST_DENIED');
+  });
+});
+
+describe('Google Places (lugar de referencia)', () => {
+  it('pide el lugar más popular de tipos reconocibles a 500 m, con field mask Pro mínima', async () => {
+    const { http, calls } = fakeFetch({
+      places: [
+        {
+          displayName: { text: 'Basílica de Guadalupe' },
+          location: { latitude: A.lat + 0.001, longitude: A.lng },
+        },
+      ],
+    });
+    const landmark = await new GooglePlaces('KEY', http).near(A);
+
+    expect(landmark?.name).toBe('Basílica de Guadalupe');
+    expect(landmark?.distanceM).toBeGreaterThan(100);
+    expect(landmark?.distanceM).toBeLessThan(120);
+    expect(calls[0]!.url).toBe('https://places.googleapis.com/v1/places:searchNearby');
+    const headers = calls[0]!.init!.headers as Record<string, string>;
+    expect(headers['X-Goog-FieldMask']).toBe('places.displayName,places.location');
+    const body = JSON.parse(calls[0]!.init!.body as string);
+    expect(body).toMatchObject({
+      maxResultCount: 1,
+      rankPreference: 'POPULARITY',
+      languageCode: 'es',
+      locationRestriction: {
+        circle: { center: { latitude: A.lat, longitude: A.lng }, radius: 500 },
+      },
+    });
+    expect(body.includedTypes).toContain('church');
+  });
+
+  it('null si no hay lugares cerca', async () => {
+    const { http } = fakeFetch({});
+    expect(await new GooglePlaces('KEY', http).near(A)).toBeNull();
+  });
+
+  it('lanza error si Google responde con error', async () => {
+    const { http } = fakeFetch({ error: { message: 'Places API (New) has not been used' } }, 403);
+    await expect(new GooglePlaces('KEY', http).near(A)).rejects.toThrow('403');
   });
 });

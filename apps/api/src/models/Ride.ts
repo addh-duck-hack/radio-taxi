@@ -3,11 +3,15 @@ import { RIDE_STATUSES } from '@radiotaxi/shared';
 import { cleanJSON } from '../lib/toJSON.js';
 import { PointSchema } from './geo.js';
 
+const LandmarkSchema = new Schema({ name: String, distanceM: Number }, { _id: false });
+
 const PlaceSchema = new Schema(
   {
     text: String,
     references: String,
     location: { type: PointSchema, default: undefined },
+    /** Lugar conocido cerca ("Cerca de Basílica de Guadalupe"), para que el conductor ubique. */
+    landmark: { type: LandmarkSchema, default: undefined },
   },
   { _id: false },
 );

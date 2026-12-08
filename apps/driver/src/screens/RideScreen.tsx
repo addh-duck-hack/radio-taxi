@@ -8,6 +8,7 @@ import {
   type RideStatus,
 } from '@radiotaxi/shared';
 import { km, money, navigationLinks } from '../lib/format';
+import { PlaceCard } from '../components/PlaceCard';
 
 const TITLES: Partial<Record<RideStatus, string>> = {
   assigned: 'Viaje aceptado',
@@ -46,15 +47,13 @@ export function RideScreen({
     <main className="ride">
       <h1>{TITLES[ride.status] ?? ride.status}</h1>
 
-      <section className={onBoard ? 'place done' : 'place'}>
-        <span className="tag">Recoger</span>
-        <strong>{ride.origin.text ?? 'Ubicación compartida por el cliente'}</strong>
-        {ride.origin.references && <span>{ride.origin.references}</span>}
-      </section>
-      <section className="place">
-        <span className="tag">Destino</span>
-        <strong>{ride.destination?.text ?? 'Sin destino: pregunte al cliente'}</strong>
-      </section>
+      <PlaceCard
+        tag="Recoger"
+        place={ride.origin}
+        empty="Ubicación compartida por el cliente"
+        done={onBoard}
+      />
+      <PlaceCard tag="Destino" place={ride.destination} empty="Sin destino: pregunte al cliente" />
 
       {links && (
         <div className="row">

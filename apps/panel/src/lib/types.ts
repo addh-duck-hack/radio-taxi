@@ -40,6 +40,7 @@ export interface Shift {
 export interface RidePlace {
   text?: string;
   references?: string;
+  landmark?: { name: string; distanceM: number };
 }
 
 export interface Ride {

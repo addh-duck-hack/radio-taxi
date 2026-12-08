@@ -271,7 +271,15 @@ main.ride {
   border-radius: 12px;
 }
 .place strong {
-  font-size: 1.15rem;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+.place .address {
+  font-size: 1.05rem;
+}
+.place .refs {
+  color: var(--muted);
+  font-style: italic;
 }
 .place.done {
   opacity: 0.6;

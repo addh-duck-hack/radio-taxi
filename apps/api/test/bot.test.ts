@@ -7,7 +7,7 @@ import { DEFAULT_PAYMENT_METHODS } from '@radiotaxi/shared';
 import { BotText, Customer, Ride, Settings, WaMessage } from '../src/models/index.js';
 import { invalidateBotTexts } from '../src/bot/texts.js';
 import { processInbound } from '../src/queue/inbound.js';
-import type { Geocoder, RoutingProvider } from '../src/routing/types.js';
+import type { Geocoder, LandmarkFinder, RoutingProvider } from '../src/routing/types.js';
 import { WhatsAppApiError, WhatsAppClient, type OutgoingMessage } from '../src/whatsapp/client.js';
 import type { IncomingContent } from '../src/whatsapp/payload.js';
 
@@ -454,5 +454,70 @@ describe('cliente de WhatsApp', () => {
       new WhatsAppClient(config, http, [0, 0]).send('525512345678', { type: 'text', body: 'Hola' }),
     ).rejects.toBeInstanceOf(WhatsAppApiError);
     expect(calls).toBe(1);
+  });
+});
+
+describe('lugares de referencia para el conductor', () => {
+  const rideOf = async (waId: string) =>
+    Ride.findOne({ customer: (await Customer.findOne({ waId }))!._id });
+
+  it('guarda el lugar conocido cercano y no repite la dirección que manda WhatsApp', async () => {
+    const waId = '5215500000041';
+    const landmarks: LandmarkFinder = {
+      near: async (p) =>
+        p.lat === ZOCALO.lat ? { name: 'Catedral Metropolitana', distanceM: 120 } : null,
+    };
+    const { say, share, tap } = chat(waId, { landmarks });
+    await say('Hola');
+    // Dirección elegida en el selector de WhatsApp: name y address iguales
+    await say({
+      kind: 'location',
+      ...ZOCALO,
+      name: '5 de Mayo 10, Centro',
+      address: '5 de Mayo 10, Centro',
+    });
+    await say('no');
+    await share(DESTINO);
+    await tap('confirm_yes');
+
+    const ride = await rideOf(waId);
+    expect(ride!.origin.text).toBe('5 de Mayo 10, Centro');
+    expect(ride!.origin.landmark).toMatchObject({ name: 'Catedral Metropolitana', distanceM: 120 });
+    expect(ride!.destination?.landmark).toBeUndefined();
+  });
+
+  it('un negocio compartido conserva su nombre y la dirección', async () => {
+    const waId = '5215500000042';
+    const { say, share, tap } = chat(waId);
+    await say('Hola');
+    await say({
+      kind: 'location',
+      ...ZOCALO,
+      name: 'Galerías Pachuca',
+      address: 'Blvd. Colosio 2009',
+    });
+    await say('no');
+    await share(DESTINO);
+    await tap('confirm_yes');
+    expect((await rideOf(waId))!.origin.text).toBe('Galerías Pachuca, Blvd. Colosio 2009');
+  });
+
+  it('si Google falla, el viaje se crea igual sin lugar de referencia', async () => {
+    const waId = '5215500000043';
+    const landmarks: LandmarkFinder = {
+      near: async () => {
+        throw new Error('Places caído');
+      },
+    };
+    const { say, share, tap } = chat(waId, { landmarks });
+    await say('Hola');
+    await share(ZOCALO);
+    await say('no');
+    await share(DESTINO);
+    const out = await tap('confirm_yes');
+    expect(out).toHaveLength(1); // el aviso de pedido recibido
+    const ride = await rideOf(waId);
+    expect(ride!.status).toBe('pending_review');
+    expect(ride!.origin.landmark).toBeUndefined();
   });
 });

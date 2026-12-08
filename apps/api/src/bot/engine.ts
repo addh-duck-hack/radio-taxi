@@ -4,7 +4,14 @@ import { canTransition, type RideStatus } from '@radiotaxi/shared';
 import { Customer, Ride, WaMessage, getSettings, paymentMethodsOf } from '../models/index.js';
 import { estimateFare } from '../fare/estimate.js';
 import { cancelRide } from '../rides/lifecycle.js';
-import { fromPoint, toPoint, type Geocoder, type RoutingProvider } from '../routing/types.js';
+import {
+  fromPoint,
+  toPoint,
+  type Geocoder,
+  type LandmarkFinder,
+  type RoutingProvider,
+} from '../routing/types.js';
+import { addLandmarks } from '../rides/landmarks.js';
 import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
 import { nationalNumber } from '../whatsapp/phone.js';
@@ -18,6 +25,8 @@ export interface BotDeps {
   /** null si no hay GOOGLE_MAPS_API_KEY: no se calcula tarifa ni se geocodifica texto. */
   routing: RoutingProvider | null;
   geocoder: Geocoder | null;
+  /** Lugar conocido cerca del origen y destino para el conductor (null sin Google). */
+  landmarks?: LandmarkFinder | null;
   log?: Pick<FastifyBaseLogger, 'error' | 'warn'>;
   now?: () => Date;
 }
@@ -407,6 +416,8 @@ class Conversation {
       .catch((err) =>
         this.deps.log?.error({ err, ride: ride.id }, 'no se pudo confirmar el pedido'),
       );
+    // Después de avisar al cliente, para no hacerlo esperar
+    if (this.deps.landmarks) await addLandmarks(ride._id, this.deps.landmarks, this.deps.log);
   }
 
   // ── Comandos ──────────────────────────────────────────────────────────
@@ -440,6 +451,9 @@ async function activePaymentMethods() {
 }
 
 function placeText(c: Extract<IncomingContent, { kind: 'location' }>) {
-  if (c.name && c.address) return `${c.name}, ${c.address}`;
-  return c.address ?? c.name ?? 'Ubicación compartida';
+  const name = c.name?.trim();
+  const address = c.address?.trim();
+  // Si el cliente eligió una dirección (no un negocio) en WhatsApp, el nombre ES la dirección
+  if (name && address && !address.startsWith(name)) return `${name}, ${address}`;
+  return address || name || 'Ubicación compartida';
 }

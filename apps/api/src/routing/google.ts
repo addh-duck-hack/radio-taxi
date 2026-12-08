@@ -1,8 +1,11 @@
+import { distanceMeters } from '@radiotaxi/shared';
 import {
   inBounds,
   type GeocodeOptions,
   type Geocoder,
   type GeocodeResult,
+  type Landmark,
+  type LandmarkFinder,
   type LatLng,
   type RouteLeg,
   type RoutingProvider,
@@ -15,6 +18,7 @@ import {
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const MATRIX_URL = 'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix';
 const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
+const NEARBY_URL = 'https://places.googleapis.com/v1/places:searchNearby';
 
 type Fetch = typeof fetch;
 
@@ -141,5 +145,91 @@ export class GoogleGeocoder implements Geocoder {
         r.geometry.location_type === 'APPROXIMATE' ||
         (bounds !== undefined && !inBounds(location, bounds)),
     };
+  }
+}
+
+/**
+ * Tipos de lugar que un taxista reconoce como referencia (tabla A de Places API: solo esos se
+ * pueden usar como filtro). Sin tiendas, restaurantes ni paradas de camión: hay demasiados.
+ */
+export const LANDMARK_TYPES = [
+  'tourist_attraction',
+  'historical_landmark',
+  'historical_place',
+  'cultural_landmark',
+  'monument',
+  'museum',
+  'church',
+  'park',
+  'city_park',
+  'plaza',
+  'shopping_mall',
+  'supermarket',
+  'university',
+  'hospital',
+  'stadium',
+  'arena',
+  'sports_complex',
+  'golf_course',
+  'zoo',
+  'city_hall',
+  'bus_station',
+  'train_station',
+  'airport',
+];
+
+/** Radio de búsqueda: más lejos ya no sirve como referencia. */
+const LANDMARK_RADIUS_M = 500;
+
+/**
+ * Places API (New) Nearby Search: el lugar más popular de esos tipos a menos de 500 m.
+ * SKU "Nearby Search Pro": USD 32 por 1,000, con 5,000 gratis al mes (se consulta 2 veces
+ * por viaje: origen y destino).
+ */
+export class GooglePlaces implements LandmarkFinder {
+  constructor(
+    private apiKey: string,
+    private http: Fetch = fetch,
+  ) {}
+
+  async near(point: LatLng): Promise<Landmark | null> {
+    const res = await this.http(NEARBY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': this.apiKey,
+        'X-Goog-FieldMask': 'places.displayName,places.location',
+      },
+      body: JSON.stringify({
+        includedTypes: LANDMARK_TYPES,
+        maxResultCount: 1,
+        rankPreference: 'POPULARITY',
+        languageCode: 'es',
+        regionCode: 'MX',
+        locationRestriction: {
+          circle: {
+            center: { latitude: point.lat, longitude: point.lng },
+            radius: LANDMARK_RADIUS_M,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`Google Places ${res.status}: ${await res.text()}`);
+    const data = (await res.json()) as {
+      places?: {
+        displayName?: { text?: string };
+        location?: { latitude: number; longitude: number };
+      }[];
+    };
+    const place = data.places?.[0];
+    const name = place?.displayName?.text?.trim();
+    if (!place || !name) return null;
+    const distanceM = place.location
+      ? Math.round(
+          distanceMeters(point, { lat: place.location.latitude, lng: place.location.longitude }),
+        )
+      : 0;
+    return { name, distanceM };
   }
 }

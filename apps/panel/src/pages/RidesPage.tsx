@@ -1,8 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { OPEN_RIDE_STATUSES, type RideStatus } from '@radiotaxi/shared';
+import {
+  OPEN_RIDE_STATUSES,
+  landmarkLabel,
+  shortAddress,
+  type RideStatus,
+} from '@radiotaxi/shared';
 import { api } from '../lib/api';
-import type { Driver, Ride } from '../lib/types';
+import type { Driver, Ride, RidePlace } from '../lib/types';
 import { ErrorText } from '../components/ErrorText';
 
 const RIDE_STATUS_LABEL: Record<RideStatus, string> = {
@@ -128,8 +133,8 @@ export function RidesPage() {
                 <tr key={r.id} className="inactive">
                   <td>{time(r.createdAt)}</td>
                   <td>{r.customer?.name ?? '—'}</td>
-                  <td>{r.origin.text ?? 'Ubicación compartida'}</td>
-                  <td>{r.destination?.text ?? '—'}</td>
+                  <td>{shortAddress(r.origin.text) || 'Ubicación compartida'}</td>
+                  <td>{shortAddress(r.destination?.text) || '—'}</td>
                   <td>{r.fareFinal !== undefined ? money(r.fareFinal) : '—'}</td>
                   <td>{RIDE_STATUS_LABEL[r.status]}</td>
                   <td>{r.driver?.name ?? '—'}</td>
@@ -169,10 +174,15 @@ function RideRow({
       <td>{time(r.createdAt)}</td>
       <td>{r.customer?.name ?? r.customer?.waId ?? '—'}</td>
       <td>
-        {r.origin.text ?? 'Ubicación compartida'}
-        {r.origin.references && <div className="small muted">{r.origin.references}</div>}
+        <Place place={r.origin} />
       </td>
-      <td>{r.destination?.text ?? <span className="muted">Sin destino</span>}</td>
+      <td>
+        {r.destination ? (
+          <Place place={r.destination} />
+        ) : (
+          <span className="muted">Sin destino</span>
+        )}
+      </td>
       <td>{r.fareEstimate !== undefined ? `~${money(r.fareEstimate)}` : '—'}</td>
       <td>
         <span className={`badge ride-${r.status}`}>{RIDE_STATUS_LABEL[r.status]}</span>
@@ -216,5 +226,16 @@ function RideRow({
         )}
       </td>
     </tr>
+  );
+}
+
+/** Dirección corta + lugar conocido cercano; la completa queda en el tooltip. */
+function Place({ place }: { place: RidePlace }) {
+  return (
+    <div title={place.text}>
+      {shortAddress(place.text) || 'Ubicación compartida'}
+      {place.landmark && <div className="small">{landmarkLabel(place.landmark)}</div>}
+      {place.references && <div className="small muted">{place.references}</div>}
+    </div>
   );
 }

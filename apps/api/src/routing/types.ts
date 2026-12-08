@@ -26,6 +26,18 @@ export interface GeocodeResult {
   approximate: boolean;
 }
 
+/** Lugar conocido cerca de un punto, para que el conductor ubique la dirección ("Cerca de …"). */
+export interface Landmark {
+  name: string;
+  /** Distancia en línea recta desde el punto, en metros. */
+  distanceM: number;
+}
+
+export interface LandmarkFinder {
+  /** El lugar más reconocible cerca del punto, o null si no hay ninguno. */
+  near(point: LatLng): Promise<Landmark | null>;
+}
+
 /** Rectángulo de la zona de servicio (grados). */
 export interface Bounds {
   south: number;
