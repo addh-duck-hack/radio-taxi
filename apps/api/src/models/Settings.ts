@@ -17,7 +17,8 @@ const SettingsSchema = new Schema(
     key: { type: String, default: 'global', unique: true },
     dispatchMode: { type: String, enum: ['auto', 'review'], default: 'review' },
     radiiM: { type: [Number], default: [2000, 5000, 10000] },
-    offerTimeoutS: { type: Number, default: 20 },
+    /** Segundos que tiene el conductor para aceptar una oferta. */
+    offerTimeoutS: { type: Number, default: 45 },
     maxCandidates: { type: Number, default: 5 },
     gpsStaleS: { type: Number, default: 60 },
     /** Zona horaria de la flota: el contenedor corre en UTC (recargo nocturno). */

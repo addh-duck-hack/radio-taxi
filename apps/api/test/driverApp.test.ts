@@ -10,6 +10,7 @@ import {
 import { hashSecret } from '../src/lib/password.js';
 import { Customer, Driver, Ride, Shift, Vehicle } from '../src/models/index.js';
 import { expireOffers } from '../src/rides/lifecycle.js';
+import { buildApp } from '../src/app.js';
 import { bearer, startTestApp, stopTestApp, type TestContext } from './setup.js';
 
 let ctx: TestContext;
@@ -126,7 +127,7 @@ describe('oferta manual y viaje completo', () => {
     expect(pending.offer?.rideId).toBe(rideId);
     expect(pending.offer?.origin).toMatchObject({ text: 'Av. Juárez 10, Pachuca', lat: 20.12 });
     expect(pending.offer?.paymentLabel).toBe('Efectivo');
-    expect(pending.offer?.timeoutS).toBe(20);
+    expect(pending.offer?.timeoutS).toBe(45);
 
     let res = await req(d.token).post(`/driver/me/offers/${rideId}`, { accept: true });
     expect(res.statusCode).toBe(200);
@@ -336,5 +337,37 @@ describe('sesión del conductor', () => {
     await Driver.updateOne({ _id: d.id }, { active: false });
     const res = await req(d.token).post('/driver/me/availability', { available: false });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+// Al final del archivo: otra instancia de la API toma el emisor global de Socket.IO
+describe('reinicio de la API', () => {
+  it('el conductor se reconecta solo (no queda desconectado "por el servidor")', async () => {
+    const cfg = { JWT_SECRET: 'test-secret-de-al-menos-16', PANEL_ORIGIN: 'http://localhost' };
+    let api = await buildApp(cfg, false);
+    await api.listen({ port: 0, host: '127.0.0.1' });
+    const port = (api.server.address() as AddressInfo).port;
+
+    const d = await makeDriver({ status: 'available' });
+    const s = connect(`http://127.0.0.1:${port}`, {
+      path: SOCKET_PATH,
+      auth: { token: d.token },
+      transports: ['websocket'],
+      reconnectionDelay: 100,
+      reconnectionDelayMax: 200,
+    });
+    await new Promise<void>((r) => s.once('connect', () => r()));
+
+    const reason = new Promise((r) => s.once('disconnect', r));
+    await api.close();
+    expect(await reason).not.toBe('io server disconnect');
+
+    api = await buildApp(cfg, false);
+    await api.listen({ port, host: '127.0.0.1' });
+    await new Promise<void>((r) => s.once('connect', () => r()));
+    expect(s.connected).toBe(true);
+
+    s.close();
+    await api.close();
   });
 });

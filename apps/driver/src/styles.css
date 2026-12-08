@@ -175,6 +175,18 @@ label {
 .banner.error {
   background: #3b1512;
 }
+.banner.lost {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.banner.lost span {
+  flex: 1;
+}
+.banner.lost button {
+  min-height: 40px;
+  padding: 8px 14px;
+}
 .banner.warn {
   background: #3a2e05;
   color: var(--warn);

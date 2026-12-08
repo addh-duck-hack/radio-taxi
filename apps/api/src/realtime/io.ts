@@ -53,9 +53,10 @@ export function attachRealtime(app: FastifyInstance) {
 
   setRealtimeServer(server);
   // Cerrar los websockets antes que Fastify (si no, el cierre del servidor HTTP se queda esperando).
-  // No se usa server.close() porque también cierra el servidor HTTP, que es de Fastify.
+  // Se cierra el transporte y no se usa disconnectSockets(): ese "desconectado por el servidor"
+  // hace que el cliente NO reintente, y al actualizar la API los conductores quedaban fuera.
+  // Tampoco server.close(): cierra el servidor HTTP, que es de Fastify.
   app.addHook('preClose', async () => {
-    server.disconnectSockets(true);
     server.engine.close();
     setRealtimeServer(null);
   });

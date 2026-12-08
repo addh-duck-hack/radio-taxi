@@ -34,16 +34,21 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
     }
   }, []);
 
-  const { connected, socket } = useDriverSocket(token, {
+  const { connected, lostAt, nextRetryAt, socket, retryNow } = useDriverSocket(token, {
     onChange: refresh,
-    onOffer: () => {},
     onUnauthorized: onLogout,
   });
 
-  // Respaldo por si se pierde un aviso del socket; y al volver a la app o recuperar señal
+  // Respaldo por si se pierde un aviso del socket: sin conexión en tiempo real se consulta
+  // cada 10 s (una oferta dura poco); conectado, cada 30 s.
+  useEffect(() => {
+    const poll = setInterval(refresh, connected ? 30_000 : 10_000);
+    return () => clearInterval(poll);
+  }, [connected, refresh]);
+
+  // Al abrir, al volver a la app o al recuperar señal
   useEffect(() => {
     void refresh();
-    const poll = setInterval(refresh, 30_000);
     const clock = setInterval(() => setNow(Date.now()), 1_000);
     const onVisible = () => document.visibilityState === 'visible' && void refresh();
     window.addEventListener('online', refresh);
@@ -51,7 +56,6 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
     // Si se reabre la app ya disponible, el primer toque habilita el timbre de ofertas
     document.addEventListener('pointerdown', unlockAudio);
     return () => {
-      clearInterval(poll);
       clearInterval(clock);
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', onVisible);
@@ -168,7 +172,19 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
         </span>
       </header>
 
-      {error && <div className="banner error">{error}</div>}
+      {lostAt !== null && (
+        <div className="banner error lost">
+          <span>
+            Sin conexión con la central desde hace <strong>{duration(now - lostAt)}</strong>.
+            {nextRetryAt &&
+              ` Reintento en ${Math.max(0, Math.ceil((nextRetryAt - now) / 1000))} s.`}
+          </span>
+          <button className="secondary" onClick={retryNow}>
+            Reintentar
+          </button>
+        </div>
+      )}
+      {error && lostAt === null && <div className="banner error">{error}</div>}
       {pending > 0 && (
         <div className="banner warn">
           Sin señal: {pending === 1 ? '1 acción' : `${pending} acciones`} por enviar. Se mandan
@@ -213,4 +229,10 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
       )}
     </div>
   );
+}
+
+/** 75000 → "1:15" */
+function duration(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
