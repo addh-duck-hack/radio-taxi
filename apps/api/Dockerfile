@@ -9,6 +9,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/panel/package.json apps/panel/
+COPY apps/driver/package.json apps/driver/
 RUN npm ci --omit=dev --workspace=@radiotaxi/api && npm cache clean --force
 
 COPY packages/shared packages/shared

@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/panel/package.json apps/panel/
+COPY apps/driver/package.json apps/driver/
 # Solo panel + raíz (typescript); evita instalar las dependencias de pruebas de la API
 RUN npm ci --workspace=@radiotaxi/panel --include-workspace-root
 

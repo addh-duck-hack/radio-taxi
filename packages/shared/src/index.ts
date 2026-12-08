@@ -4,3 +4,4 @@ export * from './roles.js';
 export * from './schemas.js';
 export * from './botTexts.js';
 export * from './paymentMethods.js';
+export * from './driverApp.js';

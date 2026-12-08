@@ -10,6 +10,9 @@ import { vehicleRoutes } from './routes/vehicles.js';
 import { shiftRoutes } from './routes/shifts.js';
 import { botMessageRoutes } from './routes/botMessages.js';
 import { paymentMethodRoutes } from './routes/paymentMethods.js';
+import { rideRoutes } from './routes/rides.js';
+import { driverMeRoutes } from './routes/driverMe.js';
+import { attachRealtime } from './realtime/io.js';
 import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
 export interface AppExtras {
@@ -45,9 +48,14 @@ export async function buildApp(
       await api.register(shiftRoutes, { prefix: '/shifts' });
       await api.register(botMessageRoutes, { prefix: '/bot-messages' });
       await api.register(paymentMethodRoutes, { prefix: '/payment-methods' });
+      await api.register(rideRoutes, { prefix: '/rides' });
+      await api.register(driverMeRoutes, { prefix: '/driver/me' });
     },
     { prefix: '/api/v1' },
   );
+
+  // Socket.IO en /api/socket.io (conductores y panel), con el mismo JWT
+  attachRealtime(app);
 
   return app;
 }

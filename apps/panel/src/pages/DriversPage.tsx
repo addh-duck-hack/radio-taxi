@@ -16,7 +16,11 @@ const STATUS_LABEL: Record<Driver['live']['status'], string> = {
 export function DriversPage() {
   const isAdmin = useAuth().user?.role === 'admin';
   const qc = useQueryClient();
-  const drivers = useQuery({ queryKey: ['drivers'], queryFn: () => api<Driver[]>('/drivers') });
+  const drivers = useQuery({
+    queryKey: ['drivers'],
+    queryFn: () => api<Driver[]>('/drivers'),
+    refetchInterval: 10_000,
+  });
 
   const create = useMutation({
     mutationFn: (body: object) => api('/drivers', { method: 'POST', body }),
@@ -59,6 +63,7 @@ export function DriversPage() {
             <th>Teléfono</th>
             <th>Unidad</th>
             <th>Estado</th>
+            <th>Último GPS</th>
             <th>Activo</th>
             {isAdmin && <th />}
           </tr>
@@ -71,6 +76,9 @@ export function DriversPage() {
               <td>{d.vehicle ? `#${d.vehicle.unitNumber} · ${d.vehicle.plate}` : '—'}</td>
               <td>
                 <span className={`badge ${d.live.status}`}>{STATUS_LABEL[d.live.status]}</span>
+              </td>
+              <td>
+                <GpsCell driver={d} />
               </td>
               <td>{d.active ? 'Sí' : 'No'}</td>
               {isAdmin && (
@@ -92,5 +100,27 @@ export function DriversPage() {
       </table>
       {drivers.data?.length === 0 && <p className="muted">Aún no hay conductores.</p>}
     </section>
+  );
+}
+
+/** Hace cuánto llegó el último GPS, con liga al punto en Google Maps. */
+function GpsCell({ driver }: { driver: Driver }) {
+  const { updatedAt, location } = driver.live;
+  if (!updatedAt || !location) return <span className="muted">—</span>;
+  const s = Math.max(0, Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000));
+  const age =
+    s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : 'hace más de 1 h';
+  const [lng, lat] = location.coordinates;
+  // Más de 60 s sin GPS: el Dispatcher (Fase 4) no lo toma en cuenta
+  const stale = s > 60 && driver.live.status !== 'offline';
+  return (
+    <a
+      className={stale ? 'error' : undefined}
+      href={`https://www.google.com/maps?q=${lat},${lng}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {age}
+    </a>
   );
 }

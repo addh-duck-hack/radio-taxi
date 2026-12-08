@@ -21,7 +21,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!driver || !(await verifySecret(pin, driver.pinHash))) {
       throw new HttpError(401, 'Teléfono o PIN incorrectos');
     }
-    const token = app.jwt.sign({ sub: driver.id, role: 'driver' });
+    // 7 días: un turno largo no debe cerrar la sesión a media jornada. Para sacar a un conductor
+    // se le desactiva en el panel (GET /driver/me responde 401 y la app cierra sesión).
+    const token = app.jwt.sign({ sub: driver.id, role: 'driver' }, { expiresIn: '7d' });
     return { token, driver: driver.toJSON() };
   });
 

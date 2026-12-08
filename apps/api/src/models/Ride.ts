@@ -16,8 +16,11 @@ const OfferSchema = new Schema(
   {
     driver: { type: Schema.Types.ObjectId, ref: 'Driver', required: true },
     sentAt: { type: Date, default: () => new Date() },
+    /** Hasta cuándo puede contestar el conductor (Settings.offerTimeoutS). */
+    expiresAt: Date,
     respondedAt: Date,
-    response: { type: String, enum: ['accepted', 'rejected', 'timeout'] },
+    /** Sin respuesta = oferta pendiente. `cancelled`: el viaje se canceló mientras tanto. */
+    response: { type: String, enum: ['accepted', 'rejected', 'timeout', 'cancelled'] },
   },
   { _id: false },
 );
@@ -58,6 +61,7 @@ const RideSchema = new Schema(
 );
 RideSchema.index({ createdAt: -1 });
 RideSchema.index({ driver: 1, createdAt: -1 });
+RideSchema.index({ 'offers.driver': 1, status: 1 });
 cleanJSON(RideSchema);
 
 export type RideDoc = InferSchemaType<typeof RideSchema>;

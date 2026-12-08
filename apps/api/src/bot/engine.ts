@@ -3,7 +3,7 @@ import type { Types } from 'mongoose';
 import { canTransition, type RideStatus } from '@radiotaxi/shared';
 import { Customer, Ride, WaMessage, getSettings, paymentMethodsOf } from '../models/index.js';
 import { estimateFare } from '../fare/estimate.js';
-import { transitionRide } from '../rides/transition.js';
+import { cancelRide } from '../rides/lifecycle.js';
 import { fromPoint, toPoint, type Geocoder, type RoutingProvider } from '../routing/types.js';
 import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
@@ -418,7 +418,7 @@ class Conversation {
     const ride = await Ride.findOne({ customer: this.customerId, status: { $in: ACTIVE } });
     if (ride) {
       if (!canTransition(ride.status, 'cancelled')) return this.send(this.msg.cannotCancel());
-      const updated = await transitionRide(ride, 'cancelled', 'customer');
+      const updated = await cancelRide(ride, 'customer');
       if (!updated) return this.send(this.msg.cannotCancel()); // cambió de estado en ese momento
       return this.send(this.msg.cancelled());
     }

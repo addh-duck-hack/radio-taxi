@@ -7,6 +7,7 @@ Pedidos de taxi por WhatsApp con asignación a la unidad más cercana. La docume
 ```
 apps/api        API (Fastify + Mongoose)
 apps/panel      Panel de operadora (React + Vite)
+apps/driver     App del conductor: PWA instalable (React + Vite + vite-plugin-pwa)
 packages/shared Estados del viaje, roles y validaciones (Zod) compartidos
 ```
 
@@ -36,10 +37,13 @@ docker compose exec radiotaxi.api npm run seed    # solo la primera vez
 
 Los contenedores no publican puertos: se sirven por Nginx Proxy Manager a través de la red externa `npm` (debe existir en el servidor).
 
-| Dominio (provisional)        | Contenedor        | Puerto | Qué es                                                      |
-| ---------------------------- | ----------------- | ------ | ----------------------------------------------------------- |
-| `taxi-panel.duck-hack.cloud` | `radiotaxi.panel` | 8080   | nginx con el panel; redirige `/api` a la API (mismo origen) |
-| `taxi-api.duck-hack.cloud`   | `radiotaxi.api`   | 3000   | API directa (Node 22), para el webhook de WhatsApp          |
+| Dominio (provisional)            | Contenedor         | Puerto | Qué es                                                      |
+| -------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
+| `taxi-panel.duck-hack.cloud`     | `radiotaxi.panel`  | 8080   | nginx con el panel; redirige `/api` a la API (mismo origen) |
+| `taxi-api.duck-hack.cloud`       | `radiotaxi.api`    | 3000   | API directa (Node 22), para el webhook de WhatsApp          |
+| `taxi-conductor.duck-hack.cloud` | `radiotaxi.driver` | 8080   | nginx con la app del conductor; redirige `/api` a la API    |
+
+En los tres proxy hosts activar **Websockets Support** (Socket.IO va en `/api/socket.io`) y SSL: la app del conductor necesita HTTPS para el GPS y para instalarse.
 
 En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUBLIC_API_URL=https://taxi-api.duck-hack.cloud`.
 
@@ -55,6 +59,8 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
   En el `.env` de RadioTaxi: `REDIS_URL=redis://default:<REDIS_PASSWORD>@redis.duck-hack.cloud:6379/0`.
 
 - Logs: `docker compose logs -f radiotaxi.api`.
+- Simulador de flota (conductores falsos que mandan GPS y contestan ofertas):
+  `docker compose exec radiotaxi.api npm run simulate -- --drivers 5`. Ctrl+C los pone "No disponible"; `-- --remove` los da de baja. Opciones en `apps/api/scripts/simulate-drivers.ts`.
 
 ## Comandos
 
@@ -68,16 +74,24 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 
 ## API (`/api/v1`)
 
-| Ruta                                                          | Rol                      |
-| ------------------------------------------------------------- | ------------------------ |
-| `POST /auth/login`, `POST /auth/driver-login`, `GET /auth/me` | público / con token      |
-| `GET/POST /users`                                             | admin                    |
-| `GET /drivers`, `GET /drivers/:id`                            | admin, operadora         |
-| `POST /drivers`, `PATCH /drivers/:id`                         | admin                    |
-| `GET /vehicles` · `POST`, `PATCH /vehicles/:id`               | admin, operadora · admin |
-| `GET/POST /shifts`, `POST /shifts/:id/end`                    | admin, operadora         |
-| `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`      | admin                    |
-| `GET /payment-methods` · `PUT /payment-methods`               | admin, operadora · admin |
+| Ruta                                                            | Rol                      |
+| --------------------------------------------------------------- | ------------------------ |
+| `POST /auth/login`, `POST /auth/driver-login`, `GET /auth/me`   | público / con token      |
+| `GET/POST /users`                                               | admin                    |
+| `GET /drivers`, `GET /drivers/:id`                              | admin, operadora         |
+| `POST /drivers`, `PATCH /drivers/:id`                           | admin                    |
+| `GET /vehicles` · `POST`, `PATCH /vehicles/:id`                 | admin, operadora · admin |
+| `GET/POST /shifts`, `POST /shifts/:id/end`                      | admin, operadora         |
+| `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`        | admin                    |
+| `GET /payment-methods` · `PUT /payment-methods`                 | admin, operadora · admin |
+| `GET /rides`, `POST /rides/:id/offer`, `POST /rides/:id/cancel` | admin, operadora         |
+| `GET /driver/me`, `POST /driver/me/availability`                | conductor                |
+| `POST /driver/me/offers/:rideId` (aceptar/rechazar)             | conductor                |
+| `POST /driver/me/rides/:rideId/status` · `/release`             | conductor                |
+
+### Tiempo real (Socket.IO en `/api/socket.io`)
+
+Se autentica con el mismo JWT (`auth: { token }`). El conductor manda `location` (con ack) y recibe `offer:new`, `offer:cancelled` y `ride:updated`; el panel (room `operators`) recibe `ride:updated`, `driver:location` y `driver:status`.
 
 ### Webhook de WhatsApp (fuera de `/api/v1`)
 

@@ -5,6 +5,7 @@ import { DriversPage } from './pages/DriversPage';
 import { VehiclesPage } from './pages/VehiclesPage';
 import { ShiftsPage } from './pages/ShiftsPage';
 import { BotPage } from './pages/BotPage';
+import { RidesPage } from './pages/RidesPage';
 
 export function App() {
   const { user, loading, logout } = useAuth();
@@ -25,6 +26,7 @@ export function App() {
       <header className="topbar">
         <strong>RadioTaxi</strong>
         <nav>
+          <NavLink to="/viajes">Viajes</NavLink>
           <NavLink to="/turnos">Turnos</NavLink>
           <NavLink to="/conductores">Conductores</NavLink>
           <NavLink to="/unidades">Unidades</NavLink>
@@ -40,11 +42,12 @@ export function App() {
       </header>
       <main>
         <Routes>
+          <Route path="/viajes" element={<RidesPage />} />
           <Route path="/turnos" element={<ShiftsPage />} />
           <Route path="/conductores" element={<DriversPage />} />
           <Route path="/unidades" element={<VehiclesPage />} />
           {isAdmin && <Route path="/bot/*" element={<BotPage />} />}
-          <Route path="*" element={<Navigate to="/turnos" replace />} />
+          <Route path="*" element={<Navigate to="/viajes" replace />} />
         </Routes>
       </main>
     </div>

@@ -7,6 +7,7 @@ import { RedisSessionStore } from './bot/session.js';
 import { createInboundQueue } from './queue/inbound.js';
 import { GoogleGeocoder, GoogleRouting } from './routing/google.js';
 import { WhatsAppClient } from './whatsapp/client.js';
+import { expireOffers } from './rides/lifecycle.js';
 
 const config = loadConfig();
 await mongoose.connect(config.MONGODB_URI);
@@ -49,8 +50,15 @@ if (deps) {
 
 await app.listen({ port: config.PORT, host: '0.0.0.0' });
 
+// Ofertas a conductores que vencieron sin respuesta (Fase 3: un intervalo en este proceso;
+// en la Fase 4 el Dispatcher usará un job de BullMQ por oferta).
+const offerSweep = setInterval(() => {
+  expireOffers().catch((err) => app.log.error({ err }, 'no se pudieron vencer las ofertas'));
+}, 5_000);
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
+    clearInterval(offerSweep);
     await app.close();
     await inbound?.close();
     redis?.disconnect();

@@ -1,0 +1,358 @@
+/* Tema oscuro: se usa de noche en el tablero, con botones grandes para tocar manejando. */
+:root {
+  --bg: #121211;
+  --surface: #1f1f1d;
+  --surface-2: #2a2a27;
+  --text: #f4f4f0;
+  --muted: #a3a39b;
+  --border: #3a3a36;
+  --accent: #f5b301;
+  --accent-text: #1d1d1b;
+  --ok: #2fbf71;
+  --error: #ff6b5e;
+  --warn: #f5b301;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 12px;
+}
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--error);
+}
+.center {
+  text-align: center;
+  padding: 30vh 24px 0;
+}
+
+/* ── Botones ─────────────────────────────────────────────────────────────── */
+button,
+.button {
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 18px;
+  min-height: 52px;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.big {
+  width: 100%;
+  min-height: 64px;
+  font-size: 1.25rem;
+}
+.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.secondary {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.accept {
+  background: var(--ok);
+  color: #06210f;
+}
+.danger {
+  background: var(--error);
+  color: #2a0602;
+}
+button.link {
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+input {
+  font: inherit;
+  font-size: 1.2rem;
+  width: 100%;
+  padding: 14px;
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+label {
+  display: block;
+  color: var(--muted);
+}
+
+/* ── Login ───────────────────────────────────────────────────────────────── */
+.login {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12vh 24px 24px;
+  text-align: center;
+}
+.login img {
+  border-radius: 16px;
+}
+.login h1 {
+  margin: 12px 0 0;
+}
+.login form {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+  text-align: left;
+}
+
+/* ── Estructura ──────────────────────────────────────────────────────────── */
+.app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+  margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.topbar .unit {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.dot {
+  font-size: 0.85rem;
+  color: var(--error);
+  white-space: nowrap;
+}
+.dot::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+}
+.dot.on {
+  color: var(--ok);
+}
+.banner {
+  padding: 10px 16px;
+  font-size: 0.95rem;
+}
+.banner.error {
+  background: #3b1512;
+}
+.banner.warn {
+  background: #3a2e05;
+  color: var(--warn);
+}
+main.idle,
+main.offer,
+main.ride {
+  flex: 1;
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* ── Espera ──────────────────────────────────────────────────────────────── */
+.idle {
+  justify-content: center;
+  text-align: center;
+}
+.state {
+  font-size: 2rem;
+  font-weight: 700;
+}
+.state.on {
+  color: var(--ok);
+}
+.state.off {
+  color: var(--muted);
+}
+.pulse {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: middle;
+  animation: pulse 1.6s infinite;
+}
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(47 191 113 / 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgb(47 191 113 / 0);
+  }
+}
+
+/* ── Oferta y viaje ──────────────────────────────────────────────────────── */
+.offer {
+  background: linear-gradient(#2b2304, var(--bg) 40%);
+}
+.offer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.offer-head h1 {
+  margin: 0;
+  color: var(--accent);
+}
+.countdown {
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.bar {
+  height: 8px;
+  background: var(--surface-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+.place {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.place strong {
+  font-size: 1.15rem;
+}
+.place.done {
+  opacity: 0.6;
+}
+.tag {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.facts {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+}
+.facts div {
+  flex: 1;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-radius: 10px;
+}
+.facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.facts dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.offer-actions {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+}
+.row {
+  display: flex;
+  gap: 10px;
+}
+.row > * {
+  flex: 1;
+}
+.customer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--surface);
+  border-radius: 12px;
+}
+.customer strong {
+  display: block;
+  font-size: 1.15rem;
+}
+.ride > .primary.big,
+.finish {
+  margin-top: auto;
+}
+.finish {
+  display: grid;
+  gap: 12px;
+}
+.money-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.money-input span {
+  font-size: 1.6rem;
+  color: var(--text);
+}
+.money-input input {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+.confirm {
+  padding: 14px;
+  border: 1px solid var(--error);
+  border-radius: 12px;
+}
+.confirm p {
+  margin-top: 0;
+}
