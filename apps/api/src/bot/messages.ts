@@ -13,6 +13,16 @@ const money = (n: number) => `$${n.toLocaleString('es-MX')}`;
 /** Prefijo de los ids de botón/fila de los métodos de pago: "pay:cash". */
 export const PAY_PREFIX = 'pay:';
 
+/** Filas de la calificación: "rate:<rideId>:<estrellas>". */
+export const RATE_PREFIX = 'rate:';
+const RATING_ROWS: [number, string][] = [
+  [5, '⭐⭐⭐⭐⭐ Excelente'],
+  [4, '⭐⭐⭐⭐ Bueno'],
+  [3, '⭐⭐⭐ Regular'],
+  [2, '⭐⭐ Malo'],
+  [1, '⭐ Muy malo'],
+];
+
 export interface SummaryData {
   origin: string;
   references?: string;
@@ -112,6 +122,31 @@ export function botMessages(t: BotTexts) {
         pago: s.payment,
       }),
     rideCreated: () => text('rideCreated'),
+
+    // ── Avisos del viaje ─────────────────────────────────────────────
+    rideAssigned: (vars: {
+      unidad: string;
+      vehiculo: string;
+      placas: string;
+      conductor: string;
+      minutos: string;
+    }) => text('rideAssigned', vars),
+    /** null si el aviso está vacío (desactivado). */
+    rideNear: (): OutgoingMessage | null => {
+      const body = t.body('rideNear');
+      return body ? { type: 'text', body } : null;
+    },
+    rideArrived: (vars: { unidad: string; placas: string }) => text('rideArrived', vars),
+    rideCompleted: (rideId: string, total?: number): OutgoingMessage => ({
+      type: 'list',
+      body: t.body('rideCompleted', { total: total !== undefined ? money(total) : undefined }),
+      button: t.button('rideCompleted', 'list'),
+      rows: RATING_ROWS.map(([n, title]) => ({ id: `${RATE_PREFIX}${rideId}:${n}`, title })),
+    }),
+    ratingThanks: () => text('ratingThanks'),
+    rideNoDriver: () => text('rideNoDriver'),
+    driverReleased: () => text('driverReleased'),
+    rideCancelledByCentral: () => text('rideCancelledByCentral'),
 
     cancelled: () => text('cancelled'),
     cannotCancel: () => text('cannotCancel'),

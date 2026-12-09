@@ -4,7 +4,16 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { handleIncomingMessage, type BotDeps } from '../src/bot/engine.js';
 import { MemorySessionStore } from '../src/bot/session.js';
 import { DEFAULT_PAYMENT_METHODS } from '@radiotaxi/shared';
-import { BotText, Customer, Ride, Settings, WaMessage } from '../src/models/index.js';
+import {
+  BotText,
+  Customer,
+  Driver,
+  Ride,
+  Settings,
+  Shift,
+  Vehicle,
+  WaMessage,
+} from '../src/models/index.js';
 import { invalidateBotTexts } from '../src/bot/texts.js';
 import { processInbound } from '../src/queue/inbound.js';
 import type { Geocoder, LandmarkFinder, RoutingProvider } from '../src/routing/types.js';
@@ -519,5 +528,41 @@ describe('lugares de referencia para el conductor', () => {
     const ride = await rideOf(waId);
     expect(ride!.status).toBe('pending_review');
     expect(ride!.origin.landmark).toBeUndefined();
+  });
+});
+
+describe('modo de despacho automático', () => {
+  it('al confirmar, el viaje se ofrece solo a la unidad más cercana', async () => {
+    const driver = await Driver.create({
+      name: 'Juan',
+      phone: '5577000001',
+      pinHash: 'x',
+      live: {
+        status: 'available',
+        location: { type: 'Point', coordinates: [ZOCALO.lng, ZOCALO.lat + 0.005] },
+        updatedAt: new Date(),
+      },
+    });
+    const vehicle = await Vehicle.create({
+      plate: 'AUT0001',
+      unitNumber: '77',
+      model: 'Versa',
+      color: 'Blanco',
+    });
+    await Shift.create({ driver: driver._id, vehicle: vehicle._id });
+    await Settings.updateOne({ key: 'global' }, { dispatchMode: 'auto' }, { upsert: true });
+
+    const waId = '5215500000051';
+    const { say, share, tap } = chat(waId);
+    await say('Hola');
+    await share(ZOCALO);
+    await say('no');
+    await share(DESTINO);
+    await tap('confirm_yes');
+
+    const ride = await Ride.findOne({ customer: (await Customer.findOne({ waId }))!._id });
+    expect(ride!.status).toBe('dispatching');
+    expect(String(ride!.offers[0]!.driver)).toBe(driver.id);
+    await Settings.updateOne({ key: 'global' }, { dispatchMode: 'review' });
   });
 });

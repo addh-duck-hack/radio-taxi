@@ -12,6 +12,7 @@ export const BOT_TEXT_GROUPS = [
   { id: 'destination', label: 'Destino' },
   { id: 'payment', label: 'Tarifa y pago' },
   { id: 'confirm', label: 'Confirmación' },
+  { id: 'notify', label: 'Avisos del viaje' },
   { id: 'cancel', label: 'Cancelación y ayuda' },
   { id: 'errors', label: 'Respuestas a errores' },
 ] as const;
@@ -232,6 +233,77 @@ export const BOT_TEXTS = {
     help: 'Después de confirmar.',
     kind: 'text',
     body: '✅ ¡Listo! Recibimos su pedido y estamos buscando su unidad. Le avisaremos por aquí cuando esté asignada.\n\nSi necesita cancelar, escriba *cancelar*.',
+  },
+
+  // ── Avisos del viaje (cambios de estado) ─────────────────────────────
+  rideAssigned: {
+    group: 'notify',
+    label: 'Taxi asignado',
+    help: 'Cuando un conductor acepta el viaje.',
+    kind: 'text',
+    body: '🚕 *Su taxi va en camino.*\nUnidad *#{unidad}* — {vehiculo}, placas *{placas}*.\nConductor: {conductor}.\nLlega en unos {minutos} min.',
+    vars: [
+      v('unidad', 'Número económico de la unidad', '23'),
+      v('vehiculo', 'Modelo y color', 'Nissan Versa blanco'),
+      v('placas', 'Placas', 'ABC1234'),
+      v('conductor', 'Nombre del conductor', 'Juan Pérez'),
+      v('minutos', 'Minutos estimados para llegar', '6'),
+    ],
+  },
+  rideNear: {
+    group: 'notify',
+    label: 'Taxi cerca',
+    help: 'Una sola vez, cuando el conductor está a menos de 500 m del punto de recogida.',
+    kind: 'text',
+    optional: true,
+    body: '🚕 Su taxi está por llegar, por favor esté atento.',
+  },
+  rideArrived: {
+    group: 'notify',
+    label: 'Taxi llegó',
+    help: 'Cuando el conductor marca "Ya llegué".',
+    kind: 'text',
+    body: '📍 *Su taxi llegó.* Unidad #{unidad}, placas {placas}. Le esperamos afuera.',
+    vars: [v('unidad', 'Número económico de la unidad', '23'), v('placas', 'Placas', 'ABC1234')],
+  },
+  rideCompleted: {
+    group: 'notify',
+    label: 'Viaje terminado y calificación',
+    help: 'Al terminar el viaje. Lleva una lista para calificar de 1 a 5 estrellas.',
+    kind: 'buttons',
+    body: '¡Gracias por viajar con nosotros! 🙌\nTotal: *{total}*.\n\n¿Cómo calificaría el servicio?',
+    vars: [v('total', 'Monto que cobró el conductor', '$110')],
+    buttons: [
+      { id: 'list', description: 'Botón que abre la lista de estrellas', title: 'Calificar' },
+    ],
+  },
+  ratingThanks: {
+    group: 'notify',
+    label: 'Gracias por calificar',
+    help: 'Después de que el cliente elige las estrellas.',
+    kind: 'text',
+    body: '¡Gracias por su calificación! ⭐',
+  },
+  rideNoDriver: {
+    group: 'notify',
+    label: 'Sin unidades disponibles',
+    help: 'Si no hay ningún conductor disponible cerca o ninguno aceptó.',
+    kind: 'text',
+    body: 'Por ahora no hay unidades disponibles cerca. 😔 Una operadora le contactará en breve por este chat.',
+  },
+  driverReleased: {
+    group: 'notify',
+    label: 'El conductor no puede llegar',
+    help: 'Si el conductor suelta el viaje después de aceptarlo; se busca otra unidad.',
+    kind: 'text',
+    body: 'Su unidad tuvo un imprevisto y no podrá llegar. Ya estamos buscando otra; le avisamos en cuanto esté asignada.',
+  },
+  rideCancelledByCentral: {
+    group: 'notify',
+    label: 'Cancelado por la central',
+    help: 'Cuando la operadora cancela el pedido desde el panel.',
+    kind: 'text',
+    body: 'Su pedido fue cancelado por la central. Si aún necesita un taxi, escríbanos. 🚕',
   },
 
   // ── Cancelación y ayuda ──────────────────────────────────────────────

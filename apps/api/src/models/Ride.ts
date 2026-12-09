@@ -22,6 +22,8 @@ const OfferSchema = new Schema(
     sentAt: { type: Date, default: () => new Date() },
     /** Hasta cuándo puede contestar el conductor (Settings.offerTimeoutS). */
     expiresAt: Date,
+    /** Minutos estimados del conductor al cliente cuando se le ofreció (para el aviso). */
+    etaS: Number,
     respondedAt: Date,
     /** Sin respuesta = oferta pendiente. `cancelled`: el viaje se canceló mientras tanto. */
     response: { type: String, enum: ['accepted', 'rejected', 'timeout', 'cancelled'] },
@@ -56,6 +58,13 @@ const RideSchema = new Schema(
     driver: { type: Schema.Types.ObjectId, ref: 'Driver' },
     vehicle: { type: Schema.Types.ObjectId, ref: 'Vehicle' },
     offers: { type: [OfferSchema], default: [] },
+    /**
+     * true: el Dispatcher busca solo al siguiente conductor si uno rechaza, no contesta o suelta
+     * el viaje. false: la operadora ofrece a mano.
+     */
+    autoDispatch: { type: Boolean, default: false },
+    /** Inicio de la búsqueda actual: no se le vuelve a ofrecer a quien ya se le ofreció desde aquí. */
+    dispatchStartedAt: Date,
     events: { type: [EventSchema], default: [] },
     nearNotified: { type: Boolean, default: false },
     rating: { type: Number, min: 1, max: 5 },

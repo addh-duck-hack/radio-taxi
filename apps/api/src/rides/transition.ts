@@ -2,6 +2,7 @@ import { DRIVER_EVENTS, OPERATOR_EVENTS, canTransition, type RideStatus } from '
 import { Ride } from '../models/index.js';
 import { HttpError } from '../plugins/errors.js';
 import { realtime } from '../realtime/emitter.js';
+import { notifyStatusChange } from '../notify/customer.js';
 
 /**
  * Único punto para cambiar el estado de un viaje: valida la transición, guarda la hora del
@@ -30,13 +31,26 @@ export async function transitionRide(
     },
     { returnDocument: 'after' },
   );
-  if (updated) rideChanged(updated);
+  if (updated) rideChanged(updated, { from: ride.status, actor, payload });
   return updated;
 }
 
-/** Avisa al panel (y al conductor del viaje, si tiene) que el viaje cambió. */
-export function rideChanged(ride: { id: string; status: RideStatus; driver?: unknown }) {
+export interface StatusChange {
+  from: RideStatus;
+  actor: string;
+  payload?: unknown;
+}
+
+/**
+ * Avisa al panel (y al conductor del viaje, si tiene) que el viaje cambió. Si cambió de estado,
+ * también al cliente por WhatsApp (sin esperar: un fallo de Meta no frena al conductor).
+ */
+export function rideChanged(
+  ride: { id: string; status: RideStatus; driver?: unknown },
+  change?: StatusChange,
+) {
   const data = { rideId: ride.id, status: ride.status };
   realtime.toOperators(OPERATOR_EVENTS.rideUpdated, data);
   if (ride.driver) realtime.toDriver(String(ride.driver), DRIVER_EVENTS.rideUpdated, data);
+  if (change && change.from !== ride.status) void notifyStatusChange(ride.id, change);
 }

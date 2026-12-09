@@ -15,7 +15,14 @@ import { addLandmarks } from '../rides/landmarks.js';
 import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
 import { nationalNumber } from '../whatsapp/phone.js';
-import { PAY_PREFIX, RIDE_STATUS_LABELS, botMessages, type BotMessages } from './messages.js';
+import {
+  PAY_PREFIX,
+  RATE_PREFIX,
+  RIDE_STATUS_LABELS,
+  botMessages,
+  type BotMessages,
+} from './messages.js';
+import { startDispatch } from '../dispatch/dispatcher.js';
 import { getBotTexts } from './texts.js';
 import type { BotSession, Place, SessionStore } from './session.js';
 
@@ -128,6 +135,7 @@ class Conversation {
     const text = content.kind === 'text' ? normalize(content.text) : '';
     const replyId = content.kind === 'reply' ? content.id : '';
 
+    if (replyId.startsWith(RATE_PREFIX)) return this.rate(replyId);
     if (CANCEL_WORDS.has(text) || replyId === 'cancel_ride' || replyId === 'confirm_cancel') {
       return this.cancel();
     }
@@ -390,8 +398,7 @@ class Conversation {
       location: toPoint(s.origin.location),
     };
 
-    // Fase 2: todo pedido queda en revisión de la operadora. El despacho automático
-    // (Settings.dispatchMode = 'auto') llega con el Dispatcher en la Fase 4.
+    // Se crea en revisión; en modo automático el Dispatcher lo toma enseguida (abajo)
     const ride = await Ride.create({
       customer: this.customerId,
       channel: 'whatsapp',
@@ -416,11 +423,30 @@ class Conversation {
       .catch((err) =>
         this.deps.log?.error({ err, ride: ride.id }, 'no se pudo confirmar el pedido'),
       );
-    // Después de avisar al cliente, para no hacerlo esperar
+    // Después de avisar al cliente, para no hacerlo esperar. El lugar de referencia va antes
+    // del despacho para que el conductor ya lo vea en la oferta.
     if (this.deps.landmarks) await addLandmarks(ride._id, this.deps.landmarks, this.deps.log);
+    if ((await getSettings()).dispatchMode === 'auto') {
+      await startDispatch(ride.id, 'system').catch((err) =>
+        this.deps.log?.error({ err, ride: ride.id }, 'no se pudo iniciar el despacho'),
+      );
+    }
   }
 
   // ── Comandos ──────────────────────────────────────────────────────────
+
+  /** Calificación del aviso de viaje terminado: "rate:<rideId>:<1-5>". Solo la primera cuenta. */
+  private async rate(replyId: string) {
+    const [, rideId, stars] = replyId.split(':');
+    const n = Number(stars);
+    if (rideId && /^[a-f\d]{24}$/.test(rideId) && Number.isInteger(n) && n >= 1 && n <= 5) {
+      await Ride.updateOne(
+        { _id: rideId, customer: this.customerId, status: 'completed', rating: { $exists: false } },
+        { rating: n },
+      );
+    }
+    return this.send(this.msg.ratingThanks());
+  }
 
   private async cancel() {
     const hadSession = Boolean(await this.deps.sessions.get(this.waId));

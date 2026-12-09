@@ -18,8 +18,8 @@ import { rideChanged, transitionRide } from './transition.js';
  * soltar el viaje y cancelaciones. Todas las escrituras son atómicas (filtran por el estado
  * esperado), así que dos acciones simultáneas no se pisan.
  *
- * Fase 3: la operadora ofrece el viaje a mano desde el panel. En la Fase 4 el Dispatcher usa
- * estas mismas funciones para ofrecerlo solo a la unidad más cercana.
+ * La operadora ofrece a mano desde el panel y el Dispatcher (dispatch/dispatcher.ts) usa estas
+ * mismas funciones para ofrecerlo solo a la unidad más cercana.
  */
 
 /** Estados desde los que se le puede ofrecer el viaje a un conductor. */
@@ -34,6 +34,15 @@ export const DRIVER_ACTIVE: RideStatus[] = [
 ];
 
 const oid = (id: unknown) => new Types.ObjectId(String(id));
+
+/**
+ * Se llama cuando una oferta termina sin que el conductor se quede con el viaje (rechazó, no
+ * contestó o lo soltó). El Dispatcher lo registra para buscar al siguiente conductor.
+ */
+let offerClosedHandler: (rideId: string) => void = () => {};
+export function onOfferClosed(fn: (rideId: string) => void) {
+  offerClosedHandler = fn;
+}
 
 /** Cambia el estado del conductor (opcionalmente solo si está en `from`) y avisa al panel. */
 export async function setDriverStatus(
@@ -93,13 +102,22 @@ export async function expireOffers(filter: { rideId?: unknown; driverId?: unknow
       await setDriverStatus(offer.driver, 'available', 'offered');
       realtime.toDriver(String(offer.driver), DRIVER_EVENTS.offerCancelled, { rideId: ride.id });
       rideChanged(updated);
+      offerClosedHandler(ride.id);
     }
   }
   return expired;
 }
 
-/** La operadora (o, en la Fase 4, el Dispatcher) le ofrece el viaje a un conductor. */
-export async function offerRide(rideId: string, driverId: string, actor: string) {
+/**
+ * Le ofrece el viaje a un conductor. `auto`: lo hace el Dispatcher y, si no lo toma, se busca
+ * solo al siguiente; la operadora ofrece con auto = false (ella decide a quién sigue).
+ */
+export async function offerRide(
+  rideId: string,
+  driverId: string,
+  actor: string,
+  opts: { auto?: boolean; etaS?: number } = {},
+) {
   const ride = await Ride.findById(rideId);
   if (!ride) throw new HttpError(404, 'Viaje no encontrado');
   if (!OFFERABLE.includes(ride.status)) {
@@ -134,8 +152,9 @@ export async function offerRide(rideId: string, driverId: string, actor: string)
         offers: { $not: pendingOffer() },
       },
       {
+        $set: { autoDispatch: opts.auto ?? false },
         $push: {
-          offers: { driver: oid(driverId), sentAt: now, expiresAt },
+          offers: { driver: oid(driverId), sentAt: now, expiresAt, etaS: opts.etaS },
           events: { type: 'offer', actor, payload: { driver: driverId }, at: now },
         },
       },
@@ -170,6 +189,7 @@ export async function respondOffer(rideId: string, driverId: string, accept: boo
     if (!updated) throw new HttpError(409, 'La oferta ya no está disponible');
     await setDriverStatus(driverId, 'available', 'offered');
     rideChanged(updated);
+    offerClosedHandler(updated.id);
     return updated;
   }
 
@@ -202,7 +222,7 @@ export async function respondOffer(rideId: string, driverId: string, accept: boo
     throw new HttpError(409, 'La oferta ya no está disponible');
   }
   await setDriverStatus(driverId, 'en_route');
-  rideChanged(updated);
+  rideChanged(updated, { from: 'dispatching', actor });
   return updated;
 }
 
@@ -248,6 +268,7 @@ export async function releaseRide(rideId: string, driverId: string) {
   );
   if (!updated) throw new HttpError(409, 'El viaje cambió de estado; actualice la pantalla');
   await setDriverStatus(driverId, 'available');
+  offerClosedHandler(updated.id);
   return updated;
 }
 

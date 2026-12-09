@@ -13,11 +13,16 @@ import { paymentMethodRoutes } from './routes/paymentMethods.js';
 import { rideRoutes } from './routes/rides.js';
 import { driverMeRoutes } from './routes/driverMe.js';
 import { attachRealtime } from './realtime/io.js';
+import { configureDispatcher } from './dispatch/dispatcher.js';
+import type { RoutingProvider } from './routing/types.js';
+import { settingsRoutes } from './routes/settings.js';
 import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
 export interface AppExtras {
   /** Sin esto no se registra el webhook (faltan credenciales de WhatsApp o Redis). */
   whatsapp?: WebhookOptions;
+  /** Para ordenar candidatos por tiempo de llegada; sin Google se ordena por distancia. */
+  routing?: RoutingProvider | null;
 }
 
 export async function buildApp(
@@ -49,6 +54,7 @@ export async function buildApp(
       await api.register(botMessageRoutes, { prefix: '/bot-messages' });
       await api.register(paymentMethodRoutes, { prefix: '/payment-methods' });
       await api.register(rideRoutes, { prefix: '/rides' });
+      await api.register(settingsRoutes, { prefix: '/settings' });
       await api.register(driverMeRoutes, { prefix: '/driver/me' });
     },
     { prefix: '/api/v1' },
@@ -56,6 +62,7 @@ export async function buildApp(
 
   // Socket.IO en /api/socket.io (conductores y panel), con el mismo JWT
   attachRealtime(app);
+  configureDispatcher({ routing: extras.routing, log: app.log });
 
   return app;
 }

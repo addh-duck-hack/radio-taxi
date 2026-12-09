@@ -85,6 +85,8 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`        | admin                    |
 | `GET /payment-methods` · `PUT /payment-methods`                 | admin, operadora · admin |
 | `GET /rides`, `POST /rides/:id/offer`, `POST /rides/:id/cancel` | admin, operadora         |
+| `POST /rides/:id/dispatch` (búsqueda automática)                | admin, operadora         |
+| `GET /settings/dispatch` · `PUT /settings/dispatch`             | admin, operadora · admin |
 | `GET /driver/me`, `POST /driver/me/availability`                | conductor                |
 | `POST /driver/me/offers/:rideId` (aceptar/rechazar)             | conductor                |
 | `POST /driver/me/rides/:rideId/status` · `/release`             | conductor                |

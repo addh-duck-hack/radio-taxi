@@ -51,6 +51,8 @@ export interface Ride {
   destination?: RidePlace;
   fareEstimate?: number;
   fareFinal?: number;
+  rating?: number;
+  autoDispatch?: boolean;
   customer?: { id: string; name?: string; waId?: string };
   driver?: { id: string; name: string; phone: string };
   vehicle?: { id: string; unitNumber: string; plate: string };
@@ -58,6 +60,7 @@ export interface Ride {
     driver: { id: string; name: string } | null;
     sentAt: string;
     expiresAt?: string;
+    etaS?: number;
     response?: 'accepted' | 'rejected' | 'timeout' | 'cancelled';
   }[];
   createdAt: string;

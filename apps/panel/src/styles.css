@@ -208,6 +208,22 @@ td.actions button + button {
 .offer-picker select {
   max-width: 200px;
 }
+tr.alert td {
+  background: #fff5f4;
+}
+.dispatch-settings {
+  align-items: flex-end;
+}
+.dispatch-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.dispatch-settings p {
+  flex-basis: 100%;
+  margin: 0;
+}
 .section-title {
   margin: 28px 0 8px;
 }

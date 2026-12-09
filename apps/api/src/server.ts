@@ -8,6 +8,7 @@ import { createInboundQueue } from './queue/inbound.js';
 import { GoogleGeocoder, GooglePlaces, GoogleRouting } from './routing/google.js';
 import { WhatsAppClient } from './whatsapp/client.js';
 import { expireOffers } from './rides/lifecycle.js';
+import { configureNotifier } from './notify/customer.js';
 
 const config = loadConfig();
 await mongoose.connect(config.MONGODB_URI);
@@ -40,9 +41,14 @@ if (wa && config.REDIS_URL) {
   };
 }
 
+// Dispatcher: ordena candidatos por tiempo de llegada (también sin bot de WhatsApp)
+extras.routing =
+  deps?.routing ??
+  (config.GOOGLE_MAPS_API_KEY ? new GoogleRouting(config.GOOGLE_MAPS_API_KEY) : null);
 const app = await buildApp(config, true, extras);
 if (deps) {
   deps.log = app.log;
+  configureNotifier({ sender: deps.sender, log: app.log });
   if (!deps.routing)
     app.log.warn('Sin GOOGLE_MAPS_API_KEY: el bot no calculará tarifas ni buscará direcciones');
 } else {
@@ -51,11 +57,12 @@ if (deps) {
 
 await app.listen({ port: config.PORT, host: '0.0.0.0' });
 
-// Ofertas a conductores que vencieron sin respuesta (Fase 3: un intervalo en este proceso;
-// en la Fase 4 el Dispatcher usará un job de BullMQ por oferta).
+// Ofertas vencidas sin respuesta: se marcan y el Dispatcher pasa al siguiente conductor.
+// Un barrido cada 3 s en este proceso (sobrevive reinicios: lee la BD) en lugar de un job
+// por oferta; suficiente con una sola instancia de la API.
 const offerSweep = setInterval(() => {
   expireOffers().catch((err) => app.log.error({ err }, 'no se pudieron vencer las ofertas'));
-}, 5_000);
+}, 3_000);
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
