@@ -5,10 +5,16 @@ import {
   Map as MapLibreMap,
   Marker,
   NavigationControl,
+  setWorkerUrl,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre busca su worker junto a su propio archivo, pero al empaquetar con Vite
+// ese archivo ya no existe: se publica aparte y se le indica la ruta.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { DRIVER_STATUS_LABEL, GPS_STALE_MS, RIDE_STATUS_LABEL, useNow } from '../lib/format';
 import type { Driver, Ride, RidePlace } from '../lib/types';
+
+setWorkerUrl(workerUrl);
 
 /**
  * Mapa base de OpenFreeMap (datos de OpenStreetMap): gratis, sin clave ni límite de uso.
