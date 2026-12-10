@@ -6,13 +6,14 @@ import { VehiclesPage } from './pages/VehiclesPage';
 import { ShiftsPage } from './pages/ShiftsPage';
 import { BotPage } from './pages/BotPage';
 import { RidesPage } from './pages/RidesPage';
+import { ChatsPage } from './pages/ChatsPage';
+import { useQuery } from '@tanstack/react-query';
+import type { ChatSummary } from '@radiotaxi/shared';
+import { api } from './lib/api';
+import { useOperatorSocket } from './lib/socket';
 
 export function App() {
   const { user, loading, logout } = useAuth();
-  // El centro de operación (cola + mapa) usa toda la pantalla
-  const fullScreen = useLocation().pathname.startsWith('/viajes');
-
-  const isAdmin = user?.role === 'admin';
 
   if (loading) return <p className="center">Cargando…</p>;
   if (!user) {
@@ -22,6 +23,23 @@ export function App() {
       </Routes>
     );
   }
+  return <Layout user={user} logout={logout} />;
+}
+
+function Layout({ user, logout }: { user: { name: string; role: string }; logout: () => void }) {
+  // Tiempo real en todo el panel: el aviso de "pide operadora" se ve desde cualquier pantalla
+  const { connected } = useOperatorSocket();
+  const chats = useQuery({
+    queryKey: ['chats'],
+    queryFn: () => api<ChatSummary[]>('/chats'),
+    refetchInterval: 60_000,
+  });
+  const waiting = (chats.data ?? []).filter((c) => c.customer.needsHuman && !c.customer.humanBy);
+
+  // El centro de operación (cola + mapa) y los chats usan toda la pantalla
+  const path = useLocation().pathname;
+  const fullScreen = path.startsWith('/viajes') || path.startsWith('/chats');
+  const isAdmin = user.role === 'admin';
 
   return (
     <div className="layout">
@@ -29,6 +47,14 @@ export function App() {
         <strong>RadioTaxi</strong>
         <nav>
           <NavLink to="/viajes">Viajes</NavLink>
+          <NavLink to="/chats">
+            Chats
+            {waiting.length > 0 && (
+              <span className="nav-alert" title="Clientes que piden operadora">
+                {waiting.length}
+              </span>
+            )}
+          </NavLink>
           <NavLink to="/turnos">Turnos</NavLink>
           <NavLink to="/conductores">Conductores</NavLink>
           <NavLink to="/unidades">Unidades</NavLink>
@@ -44,7 +70,8 @@ export function App() {
       </header>
       <main className={fullScreen ? 'full' : undefined}>
         <Routes>
-          <Route path="/viajes" element={<RidesPage />} />
+          <Route path="/viajes" element={<RidesPage connected={connected} />} />
+          <Route path="/chats/:customerId?" element={<ChatsPage />} />
           <Route path="/turnos" element={<ShiftsPage />} />
           <Route path="/conductores" element={<DriversPage />} />
           <Route path="/unidades" element={<VehiclesPage />} />

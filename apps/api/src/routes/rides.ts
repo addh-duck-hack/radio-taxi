@@ -30,7 +30,7 @@ export const rideRoutes: FastifyPluginAsync<EditPlaceDeps> = async (app, opts) =
       .select('-events')
       .sort({ createdAt: -1 })
       .limit(200)
-      .populate('customer', 'name waId')
+      .populate('customer', 'name waId needsHuman')
       .populate('driver', 'name phone')
       .populate('vehicle', 'unitNumber plate')
       .populate('offers.driver', 'name');

@@ -335,6 +335,13 @@ export const BOT_TEXTS = {
     kind: 'text',
     body: 'Una operadora le atenderá en breve por este mismo chat. 🙋‍♀️',
   },
+  humanReleased: {
+    group: 'cancel',
+    label: 'Regresa el asistente',
+    help: 'Cuando la operadora termina de atender el chat y lo devuelve al bot.',
+    kind: 'text',
+    body: 'Gracias por su paciencia. 🙌 Si necesita un taxi, escríbanos y el asistente le atiende.',
+  },
 
   // ── Respuestas a errores ─────────────────────────────────────────────
   unsupported: {

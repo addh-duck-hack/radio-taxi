@@ -1,7 +1,8 @@
 import type { Types } from 'mongoose';
-import { WA_LIMITS } from '@radiotaxi/shared';
+import { OPERATOR_EVENTS, WA_LIMITS } from '@radiotaxi/shared';
 import type { WhatsAppConfig } from '../config.js';
 import { WaMessage } from '../models/index.js';
+import { realtime } from '../realtime/emitter.js';
 import { toSendableNumber } from './phone.js';
 
 /** Mensajes que manda el sistema. Límites de Meta: ≤ 3 botones (título ≤ 20), ≤ 10 filas de lista. */
@@ -23,11 +24,18 @@ export type OutgoingMessage =
 export interface SendContext {
   customer?: Types.ObjectId;
   ride?: Types.ObjectId;
+  /** Operadora que lo escribió desde el panel. */
+  operator?: Types.ObjectId;
 }
 
 export interface MessageSender {
   /** @param to wa_id del cliente; se normaliza (521… → 52…) antes de enviar. */
   send(to: string, msg: OutgoingMessage, ctx?: SendContext): Promise<void>;
+}
+
+/** Avisa al panel que cambió el chat de un cliente (mensaje nuevo, entrega o atención). */
+export function chatChanged(customer: Types.ObjectId | string) {
+  realtime.toOperators(OPERATOR_EVENTS.chatUpdated, { customerId: String(customer) });
 }
 
 export function toGraphPayload(to: string, msg: OutgoingMessage) {
@@ -146,7 +154,9 @@ export class WhatsAppClient implements MessageSender {
         deliveryStatus: 'accepted',
         customer: ctx.customer,
         ride: ctx.ride,
+        operator: ctx.operator,
       });
+      if (ctx.customer) chatChanged(ctx.customer);
     }
   }
 

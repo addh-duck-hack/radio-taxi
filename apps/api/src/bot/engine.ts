@@ -12,7 +12,7 @@ import {
   type RoutingProvider,
 } from '../routing/types.js';
 import { addLandmarks } from '../rides/landmarks.js';
-import type { MessageSender, OutgoingMessage } from '../whatsapp/client.js';
+import { chatChanged, type MessageSender, type OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
 import { nationalNumber } from '../whatsapp/phone.js';
 import {
@@ -89,6 +89,7 @@ export async function handleIncomingMessage(m: IncomingMessage, deps: BotDeps): 
     { upsert: true, returnDocument: 'after' },
   );
   if (record.processedAt) return; // Meta lo reenvió: ya se contestó
+  chatChanged(customer._id);
 
   // Lo atiende una operadora: el mensaje queda guardado para el panel y el bot no contesta.
   if (!customer.needsHuman) {
@@ -465,9 +466,9 @@ class Conversation {
   private async requestHuman() {
     await Customer.updateOne(
       { _id: this.customerId },
-      { needsHuman: true, needsHumanAt: this.now() },
+      { needsHuman: true, needsHumanAt: this.now(), $unset: { humanBy: 1 } },
     );
-    // Fase 5: avisar al panel por Socket.IO (chat:human_requested).
+    chatChanged(this.customerId);
     return this.send(this.msg.humanRequested());
   }
 }

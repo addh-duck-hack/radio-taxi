@@ -2,6 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { handleIncomingMessage, type BotDeps } from '../bot/engine.js';
 import { WaMessage } from '../models/index.js';
+import { chatChanged } from '../whatsapp/client.js';
 import type { IncomingMessage, StatusUpdate } from '../whatsapp/payload.js';
 
 /** Lo que el webhook deja en la cola para procesarlo fuera de la petición de Meta. */
@@ -14,10 +15,11 @@ export async function processInbound(job: InboundJob, deps: BotDeps) {
   if (job.kind === 'message') return handleIncomingMessage(job.message, deps);
 
   const { id, status, errors } = job.status;
-  await WaMessage.updateOne(
+  const updated = await WaMessage.findOneAndUpdate(
     { waMessageId: id },
     { deliveryStatus: status, ...(errors ? { 'payload.errors': errors } : {}) },
   );
+  if (updated?.customer) chatChanged(updated.customer);
   if (status === 'failed') deps.log?.warn({ id, errors }, 'WhatsApp no pudo entregar un mensaje');
 }
 

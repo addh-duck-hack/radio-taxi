@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   PLACE_EDITABLE,
   REASSIGNABLE,
@@ -86,6 +87,14 @@ export function RideDetail({ ride: r, onClose, edit, onEdit }: Props) {
           <div className="small">
             <a href={`tel:${phone}`}>{phone}</a>
           </div>
+        )}
+        {r.customer?.needsHuman && (
+          <p className="human-flag small">🙋 Pide hablar con una operadora</p>
+        )}
+        {r.customer && (
+          <Link className="button secondary block" to={`/chats/${r.customer.id}`}>
+            Abrir chat de WhatsApp
+          </Link>
         )}
       </section>
 

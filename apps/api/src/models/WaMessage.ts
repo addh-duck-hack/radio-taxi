@@ -11,6 +11,8 @@ const WaMessageSchema = new Schema(
     type: { type: String, required: true },
     payload: Schema.Types.Mixed,
     deliveryStatus: String,
+    /** Salientes escritos a mano en el panel (sin esto, los mandó el bot). */
+    operator: { type: Schema.Types.ObjectId, ref: 'User' },
     /** Entrantes: cuándo terminó de atenderlo el bot (idempotencia con reintentos). */
     processedAt: Date,
   },

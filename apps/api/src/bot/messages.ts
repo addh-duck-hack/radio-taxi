@@ -152,6 +152,7 @@ export function botMessages(t: BotTexts) {
     cannotCancel: () => text('cannotCancel'),
     nothingToCancel: () => text('nothingToCancel'),
     humanRequested: () => text('humanRequested'),
+    humanReleased: () => text('humanReleased'),
     unsupported: () => text('unsupported'),
     useButtons: () => text('useButtons'),
   };

@@ -11,6 +11,7 @@ import { shiftRoutes } from './routes/shifts.js';
 import { botMessageRoutes } from './routes/botMessages.js';
 import { paymentMethodRoutes } from './routes/paymentMethods.js';
 import { rideRoutes } from './routes/rides.js';
+import { chatRoutes } from './routes/chats.js';
 import { driverMeRoutes } from './routes/driverMe.js';
 import { attachRealtime } from './realtime/io.js';
 import { configureDispatcher } from './dispatch/dispatcher.js';
@@ -60,6 +61,7 @@ export async function buildApp(
         routing: extras.routing,
         landmarks: extras.landmarks,
       });
+      await api.register(chatRoutes, { prefix: '/chats' });
       await api.register(settingsRoutes, { prefix: '/settings' });
       await api.register(driverMeRoutes, { prefix: '/driver/me' });
     },

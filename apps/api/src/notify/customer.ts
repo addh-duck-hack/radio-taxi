@@ -25,6 +25,11 @@ export function configureNotifier(opts: {
   log = opts.log;
 }
 
+/** Emisor de WhatsApp para el chat del panel; null si no hay credenciales. */
+export function customerSender() {
+  return sender;
+}
+
 /** Para las pruebas: espera a que terminen los avisos en curso. */
 export async function flushNotifications() {
   while (inFlight.size) await Promise.all([...inFlight]);

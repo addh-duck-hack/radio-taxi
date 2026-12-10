@@ -60,7 +60,7 @@ export interface Ride {
   statusTimes?: Partial<Record<RideStatus, string>>;
   rating?: number;
   autoDispatch?: boolean;
-  customer?: { id: string; name?: string; waId?: string };
+  customer?: { id: string; name?: string; waId?: string; needsHuman?: boolean };
   driver?: { id: string; name: string; phone: string };
   vehicle?: { id: string; unitNumber: string; plate: string };
   offers: {

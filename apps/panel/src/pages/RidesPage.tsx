@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { landmarkLabel, shortAddress, type RideStatus } from '@radiotaxi/shared';
 import { api } from '../lib/api';
 import { RIDE_STATUS_LABEL, minutes, money, time, useNow } from '../lib/format';
-import { useOperatorSocket } from '../lib/socket';
 import type { Driver, Ride } from '../lib/types';
 import { ErrorText } from '../components/ErrorText';
 import { DispatchSettings } from '../components/DispatchSettings';
@@ -27,8 +27,7 @@ const CLOSED: RideStatus[] = ['completed', 'cancelled'];
  * pedidos, y el detalle del viaje elegido con sus acciones. Los datos llegan por Socket.IO;
  * la consulta cada 30 s es solo un respaldo.
  */
-export function RidesPage() {
-  const { connected } = useOperatorSocket();
+export function RidesPage({ connected }: { connected: boolean }) {
   const rides = useQuery({
     queryKey: ['rides'],
     queryFn: () => api<Ride[]>('/rides'),
@@ -39,7 +38,16 @@ export function RidesPage() {
     queryFn: () => api<Driver[]>('/drivers'),
     refetchInterval: 30_000,
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // ?ride=<id> abre ese viaje (ej. desde el chat del cliente)
+  const [params, setParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('ride'));
+  useEffect(() => {
+    const fromUrl = params.get('ride');
+    if (fromUrl) {
+      setSelectedId(fromUrl);
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
   const [edit, setEdit] = useState<PlaceEdit | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
@@ -171,7 +179,14 @@ function RideCard({
   return (
     <button className={`ride-card${selected ? ' selected' : ''}`} onClick={onClick}>
       <div className="ride-card-top">
-        <strong>{r.customer?.name ?? r.customer?.waId ?? 'Cliente'}</strong>
+        <strong>
+          {r.customer?.needsHuman && (
+            <span className="human-flag" title="Pide hablar con una operadora">
+              🙋{' '}
+            </span>
+          )}
+          {r.customer?.name ?? r.customer?.waId ?? 'Cliente'}
+        </strong>
         <span className="small muted">
           {time(r.createdAt)}
           {isOpen && waitMin >= 1 && ` · hace ${waitMin} min`}

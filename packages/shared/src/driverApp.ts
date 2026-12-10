@@ -19,6 +19,8 @@ export const OPERATOR_EVENTS = {
   rideUpdated: 'ride:updated',
   driverLocation: 'driver:location',
   driverStatus: 'driver:status',
+  /** Mensaje nuevo, cambio de entrega o de atención humana en el chat de un cliente. */
+  chatUpdated: 'chat:updated',
 } as const;
 
 /** Evento conductor → servidor con su posición (con ack). */

@@ -38,6 +38,8 @@ export function useOperatorSocket() {
       setConnected(true);
       void qc.invalidateQueries({ queryKey: ['rides'] });
       void qc.invalidateQueries({ queryKey: ['drivers'] });
+      void qc.invalidateQueries({ queryKey: ['chats'] });
+      void qc.invalidateQueries({ queryKey: ['chat'] });
     });
     socket.on('disconnect', (reason) => {
       lost();
@@ -48,6 +50,12 @@ export function useOperatorSocket() {
     socket.on(OPERATOR_EVENTS.rideUpdated, (e: { rideId: string }) => {
       void qc.invalidateQueries({ queryKey: ['rides'] });
       void qc.invalidateQueries({ queryKey: ['candidates', e.rideId] });
+    });
+    socket.on(OPERATOR_EVENTS.chatUpdated, (e: { customerId: string }) => {
+      void qc.invalidateQueries({ queryKey: ['chats'] });
+      void qc.invalidateQueries({ queryKey: ['chat', e.customerId] });
+      // La tarjeta del viaje muestra si el cliente pide operadora
+      void qc.invalidateQueries({ queryKey: ['rides'] });
     });
     socket.on(OPERATOR_EVENTS.driverStatus, () => {
       void qc.invalidateQueries({ queryKey: ['drivers'] });

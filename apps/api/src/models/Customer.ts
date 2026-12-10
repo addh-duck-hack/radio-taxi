@@ -15,6 +15,8 @@ const CustomerSchema = new Schema(
     /** Pidió hablar con una operadora: el bot deja de contestar hasta que se atienda. */
     needsHuman: { type: Boolean, default: false },
     needsHumanAt: Date,
+    /** Operadora que lo atiende desde el panel. */
+    humanBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },
 );
