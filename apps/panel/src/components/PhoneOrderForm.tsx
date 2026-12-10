@@ -5,6 +5,7 @@ import {
   type CallerHistoryView,
   type GeocodeView,
   type PaymentMethod,
+  type ReverseGeocodeView,
 } from '@radiotaxi/shared';
 import { api } from '../lib/api';
 import { DEFAULT_CENTER } from '../lib/geo';
@@ -19,11 +20,11 @@ interface PlaceState {
   point?: Point;
   /** Lo que encontró Google, para avisar si quedó aproximado. */
   found?: GeocodeView;
+  /** El texto lo puso Google a partir del pin (no lo escribió la operadora): se actualiza al moverlo. */
+  auto?: boolean;
 }
 
 const empty = (): PlaceState => ({ text: '' });
-/** Texto de un lugar que solo se marcó en el mapa. */
-const MAP_ONLY = 'Punto marcado en el mapa';
 
 /**
  * Pedido por teléfono (Fase 5, parte 3): la operadora captura el viaje mientras habla con el
@@ -55,9 +56,30 @@ export function PhoneOrderForm({
   const setPlace = (which: Which, patch: Partial<PlaceState>) =>
     (which === 'origin' ? setOrigin : setDestination)((p) => ({ ...p, ...patch }));
 
-  // El pin del mapa (clic o arrastre) mueve el punto del lugar que se está marcando
+  const reverse = useMutation({
+    mutationFn: ({ point }: { which: Which; point: Point }) =>
+      api<ReverseGeocodeView>('/rides/reverse-geocode', { method: 'POST', body: point }),
+    onSuccess: ({ address }, { which, point }) =>
+      // Solo si el pin sigue ahí y nadie escribió encima mientras tanto
+      (which === 'origin' ? setOrigin : setDestination)((p) =>
+        address &&
+        p.point?.lat === point.lat &&
+        p.point?.lng === point.lng &&
+        (!p.text.trim() || p.auto)
+          ? { ...p, text: address, auto: true }
+          : p,
+      ),
+  });
+
+  // El pin del mapa (clic o arrastre) mueve el punto del lugar que se está marcando; si la
+  // operadora no escribió la dirección, se pide a Google la de ese punto
   useEffect(() => {
-    if (edit) setPlace(edit.which, { point: { lat: edit.lat, lng: edit.lng } });
+    if (!edit) return;
+    const point = { lat: edit.lat, lng: edit.lng };
+    const p = places[edit.which];
+    if (p.point?.lat === point.lat && p.point?.lng === point.lng) return;
+    setPlace(edit.which, { point });
+    if (!p.text.trim() || p.auto) reverse.mutate({ which: edit.which, point });
   }, [edit]);
 
   const showOnMap = (which: Which, point?: Point) => {
@@ -88,7 +110,7 @@ export function PhoneOrderForm({
     mutationFn: ({ address }: { which: Which; address: string }) =>
       api<GeocodeView>('/rides/geocode', { method: 'POST', body: { address } }),
     onSuccess: (found, { which }) => {
-      setPlace(which, { text: found.address, point: found, found });
+      setPlace(which, { text: found.address, point: found, found, auto: false });
       showOnMap(which, found);
     },
   });
@@ -108,8 +130,8 @@ export function PhoneOrderForm({
     if (destination.text.trim() && !destination.point) {
       return setFormError('Busque el destino o márquelo en el mapa (o déjelo vacío)');
     }
-    // Marcado solo en el mapa (sin escribir la dirección): se guarda con una etiqueta
-    const label = (p: PlaceState) => p.text.trim() || MAP_ONLY;
+    // Sin texto (solo marcado en el mapa), el servidor busca la dirección del punto
+    const label = (p: PlaceState) => p.text.trim() || undefined;
     create.mutate({
       name,
       phone,
@@ -135,14 +157,20 @@ export function PhoneOrderForm({
         <div className="row">
           <input
             value={p.text}
-            onChange={(e) => setPlace(which, { text: e.target.value, found: undefined })}
+            onChange={(e) =>
+              setPlace(which, { text: e.target.value, found: undefined, auto: false })
+            }
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 if (p.text.trim().length >= 3) geocode.mutate({ which, address: p.text });
               }
             }}
-            placeholder="Calle, número y colonia"
+            placeholder={
+              reverse.isPending && reverse.variables?.which === which
+                ? 'Buscando la dirección del punto…'
+                : 'Calle, número y colonia'
+            }
             maxLength={200}
           />
           <button

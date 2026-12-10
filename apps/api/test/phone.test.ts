@@ -120,10 +120,11 @@ describe('pedidos por teléfono', () => {
     expect(res.json()).toMatchObject({ status: 'pending_review', dispatch: null });
   });
 
-  it('valida teléfono, dirección y método de pago', async () => {
+  it('valida teléfono, punto de recogida y método de pago', async () => {
     expect((await call('POST', '/phone', order({ phone: '12345' }))).statusCode).toBe(400);
     expect(
-      (await call('POST', '/phone', order({ origin: { ...ORIGIN, text: '  ' } }))).statusCode,
+      (await call('POST', '/phone', order({ origin: { text: 'Sin punto en el mapa' } })))
+        .statusCode,
     ).toBe(400);
     const badPay = await call('POST', '/phone', order({ paymentMethod: 'bitcoin' }));
     expect(badPay.statusCode).toBe(400);
@@ -159,6 +160,7 @@ describe('pedidos por teléfono', () => {
         address.includes('nada')
           ? null
           : { location: ORIGIN, formattedAddress: `${address}, Pachuca`, approximate: false },
+      reverse: async () => null,
     };
     await expect(geocodeAddress('Av. Revolución 100', { geocoder })).resolves.toEqual({
       ...ORIGIN,
@@ -168,6 +170,31 @@ describe('pedidos por teléfono', () => {
     await expect(geocodeAddress('nada por aquí', { geocoder })).rejects.toMatchObject({
       statusCode: 404,
     });
+  });
+
+  it('un punto marcado solo en el mapa se guarda con la dirección que da Google', async () => {
+    const geocoder: Geocoder = {
+      geocode: async () => null,
+      reverse: async (p) => (p.lat === ORIGIN.lat ? 'Av. Revolución 100, Centro, Pachuca' : null),
+    };
+    const created = await createPhoneRide(
+      order({ origin: ORIGIN, destination: DEST, dispatch: false }),
+      'user:test',
+      { geocoder },
+    );
+    const ride = await Ride.findById(created.id);
+    expect(ride!.origin.text).toBe('Av. Revolución 100, Centro, Pachuca');
+    // Sin calle (o sin Google) queda la etiqueta genérica
+    expect(ride!.destination?.text).toBe('Punto marcado en el mapa');
+
+    // Lo escrito por la operadora no se reemplaza
+    const typed = await createPhoneRide(order({ dispatch: false }), 'user:test', { geocoder });
+    expect((await Ride.findById(typed.id))!.origin.text).toBe('Av. Revolución 100, Centro');
+
+    // Endpoint del panel: sin Google en el servidor responde null (no falla)
+    const res = await call('POST', '/reverse-geocode', ORIGIN);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ address: null });
   });
 
   it('recuerda el nombre y las direcciones de quien vuelve a llamar', async () => {

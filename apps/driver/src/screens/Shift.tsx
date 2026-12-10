@@ -69,10 +69,12 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
   const wake = useWakeLock(working);
 
   const offerId = view?.offer?.rideId;
+  const offerRemainingS = view?.offer?.remainingS;
   useEffect(() => {
-    if (!offerId) return;
-    startRinging();
+    if (!offerId || offerRemainingS === undefined) return;
+    startRinging(offerRemainingS);
     return stopRinging;
+    // Solo al llegar la oferta: los segundos restantes se toman de ese momento
   }, [offerId]);
 
   /** Ejecuta una acción mostrando el error del servidor, y relee el estado. */

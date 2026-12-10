@@ -21,7 +21,6 @@ const phone = z
 
 const lat = z.number().min(-90).max(90);
 const lng = z.number().min(-180).max(180);
-const text = z.string().trim().min(1, 'Escriba la dirección').max(200);
 const optionalText = z
   .string()
   .trim()
@@ -32,8 +31,9 @@ const optionalText = z
 export const PhoneRideInput = z.object({
   name: z.string().trim().min(1, 'Escriba el nombre').max(80),
   phone,
-  origin: z.object({ lat, lng, text, references: optionalText }),
-  destination: z.object({ lat, lng, text }).optional(),
+  /** Sin texto (solo marcado en el mapa), el servidor busca la dirección del punto. */
+  origin: z.object({ lat, lng, text: optionalText, references: optionalText }),
+  destination: z.object({ lat, lng, text: optionalText }).optional(),
   /** Clave del método de pago; sin ella, el primero activo. */
   paymentMethod: z.string().optional(),
   /** Nota para el conductor, ej. "lleva silla de ruedas". */
@@ -44,6 +44,17 @@ export const PhoneRideInput = z.object({
 export type PhoneRideInput = z.input<typeof PhoneRideInput>;
 
 export const GeocodeInput = z.object({ address: z.string().trim().min(3).max(200) });
+
+/** Punto marcado en el mapa → su dirección. */
+export const ReverseGeocodeInput = z.object({ lat, lng });
+
+export interface ReverseGeocodeView {
+  /** null si no hay Google en el servidor o no encontró una calle. */
+  address: string | null;
+}
+
+/** Texto de un punto marcado en el mapa cuyo domicilio no se pudo averiguar. */
+export const MAP_ONLY_PLACE = 'Punto marcado en el mapa';
 
 export interface GeocodeView {
   lat: number;

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   GeocodeInput,
+  ReverseGeocodeInput,
   OPEN_RIDE_STATUSES,
   RideOfferInput,
   RidePlaceInput,
@@ -14,6 +15,7 @@ import {
   callerHistory,
   createPhoneRide,
   geocodeAddress,
+  reverseGeocode,
   type PhoneOrderDeps,
 } from '../rides/phoneOrder.js';
 
@@ -59,6 +61,11 @@ export const rideRoutes: FastifyPluginAsync<PhoneOrderDeps> = async (app, opts) 
   app.get<{ Querystring: { phone?: string } }>('/caller', async (req) =>
     callerHistory(req.query.phone ?? ''),
   );
+
+  /** Punto marcado en el mapa → su dirección (calle, número y colonia). */
+  app.post('/reverse-geocode', async (req) => ({
+    address: await reverseGeocode(ReverseGeocodeInput.parse(req.body), placeDeps),
+  }));
 
   /** Dirección escrita → punto en el mapa, dentro de la zona de servicio. */
   app.post('/geocode', async (req) => {

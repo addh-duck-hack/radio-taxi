@@ -48,6 +48,7 @@ function chat(waId: string, overrides: Partial<BotDeps> = {}) {
       address.toLowerCase().includes('no existe')
         ? null
         : { location: DESTINO, formattedAddress: `${address}, CDMX`, approximate: false },
+    reverse: async () => null,
   };
   const deps: BotDeps = {
     sessions: new MemorySessionStore(),

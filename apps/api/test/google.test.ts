@@ -131,6 +131,25 @@ describe('Google Geocoding', () => {
     expect(r2!.approximate).toBe(true);
   });
 
+  it('reverse: dirección de calle del punto, o null si no hay', async () => {
+    const { http, calls } = fakeFetch({
+      status: 'OK',
+      results: [{ formatted_address: 'Av. Juárez 10, Centro, Pachuca, Hgo., México' }],
+    });
+    expect(await new GoogleGeocoder('KEY', http).reverse(A)).toBe(
+      'Av. Juárez 10, Centro, Pachuca, Hgo., México',
+    );
+    const url = new URL(calls[0]!.url);
+    expect(url.searchParams.get('latlng')).toBe(`${A.lat},${A.lng}`);
+    expect(url.searchParams.get('result_type')).toContain('street_address');
+    expect(
+      await new GoogleGeocoder(
+        'KEY',
+        fakeFetch({ status: 'ZERO_RESULTS', results: [] }).http,
+      ).reverse(A),
+    ).toBeNull();
+  });
+
   it('ZERO_RESULTS → null; otros errores lanzan excepción', async () => {
     expect(
       await new GoogleGeocoder(

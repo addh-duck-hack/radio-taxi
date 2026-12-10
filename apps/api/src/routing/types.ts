@@ -55,6 +55,8 @@ export interface GeocodeOptions {
 
 export interface Geocoder {
   geocode(address: string, opts?: GeocodeOptions): Promise<GeocodeResult | null>;
+  /** Dirección (calle, número y colonia) de un punto marcado en el mapa, o null. */
+  reverse(point: LatLng): Promise<string | null>;
 }
 
 export const inBounds = ({ lat, lng }: LatLng, b: Bounds) =>

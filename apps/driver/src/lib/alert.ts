@@ -4,7 +4,7 @@
  * el login y en el interruptor de disponible.
  */
 let ctx: AudioContext | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timers: ReturnType<typeof setTimeout>[] = [];
 
 export function unlockAudio() {
   try {
@@ -35,18 +35,46 @@ function beep() {
   }
 }
 
-export function startRinging() {
-  if (timer) return;
+/** Cada cuánto se repite el timbre mientras la oferta espera respuesta. */
+const RING_EVERY_MS = 10_000;
+/** En los últimos segundos vibra sin parar (y pita cada segundo) para que no se le pase. */
+const FINAL_MS = 5_000;
+const BUZZ: number[] = [400, 150, 400];
+
+/**
+ * Timbre de una oferta que vence en `remainingS` segundos: suena y vibra al llegar, se repite
+ * cada 10 s y en los últimos 5 s vibra de corrido hasta que vence (o el conductor contesta).
+ */
+export function startRinging(remainingS: number) {
+  stopRinging();
+  const deadline = Date.now() + remainingS * 1000;
+  const finalAt = deadline - FINAL_MS;
+
   const ring = () => {
     beep();
-    navigator.vibrate?.([400, 150, 400]);
+    navigator.vibrate?.(BUZZ);
   };
+  const finalStretch = () => {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    navigator.vibrate?.(left);
+    beep();
+    timers.push(setInterval(beep, 1000));
+  };
+
+  if (Date.now() >= finalAt) {
+    finalStretch();
+    return;
+  }
   ring();
-  timer = setInterval(ring, 1500);
+  for (let at = Date.now() + RING_EVERY_MS; at < finalAt; at += RING_EVERY_MS) {
+    timers.push(setTimeout(ring, at - Date.now()));
+  }
+  timers.push(setTimeout(finalStretch, finalAt - Date.now()));
 }
 
 export function stopRinging() {
-  if (timer) clearInterval(timer);
-  timer = null;
+  for (const t of timers) clearTimeout(t);
+  timers = [];
   navigator.vibrate?.(0);
 }

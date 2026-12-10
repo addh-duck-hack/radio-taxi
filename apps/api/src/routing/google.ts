@@ -146,6 +146,29 @@ export class GoogleGeocoder implements Geocoder {
         (bounds !== undefined && !inBounds(location, bounds)),
     };
   }
+
+  async reverse({ lat, lng }: LatLng): Promise<string | null> {
+    const url = new URL(GEOCODE_URL);
+    url.search = new URLSearchParams({
+      latlng: `${lat},${lng}`,
+      key: this.apiKey,
+      language: 'es',
+      // Solo direcciones de calle: sin esto el primero puede ser la colonia o el municipio
+      result_type: 'street_address|premise|subpremise|intersection|route',
+    }).toString();
+    const res = await this.http(url, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`Google Geocoding ${res.status}`);
+    const data = (await res.json()) as {
+      status: string;
+      error_message?: string;
+      results: { formatted_address: string }[];
+    };
+    if (data.status === 'ZERO_RESULTS') return null;
+    if (data.status !== 'OK') {
+      throw new Error(`Google Geocoding ${data.status}: ${data.error_message ?? ''}`);
+    }
+    return data.results[0]?.formatted_address ?? null;
+  }
 }
 
 /**

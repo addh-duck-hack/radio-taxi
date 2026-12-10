@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import {
   PhoneRideInput,
+  MAP_ONLY_PLACE,
   normalizePhone,
   type CallerHistoryView,
   type GeocodeView,
@@ -14,6 +15,7 @@ import {
   toPoint,
   type Geocoder,
   type LandmarkFinder,
+  type LatLng,
   type RoutingProvider,
 } from '../routing/types.js';
 import { addLandmarks } from './landmarks.js';
@@ -39,6 +41,22 @@ export async function geocodeAddress(address: string, deps: PhoneOrderDeps): Pro
     address: found.formattedAddress,
     approximate: found.approximate,
   };
+}
+
+/** Dirección de un punto marcado en el mapa; null si no hay Google o no encontró calle. */
+export async function reverseGeocode(point: LatLng, deps: PhoneOrderDeps): Promise<string | null> {
+  if (!deps.geocoder) return null;
+  try {
+    return await deps.geocoder.reverse(point);
+  } catch (err) {
+    deps.log?.warn({ err }, 'no se pudo obtener la dirección del punto');
+    return null;
+  }
+}
+
+/** El texto que escribió la operadora o, si solo marcó el punto, la dirección de Google. */
+async function placeText(p: LatLng & { text?: string }, deps: PhoneOrderDeps) {
+  return p.text ?? (await reverseGeocode(p, deps)) ?? MAP_ONLY_PLACE;
 }
 
 /**
@@ -75,16 +93,19 @@ export async function createPhoneRide(body: unknown, actor: string, deps: PhoneO
     }
   }
 
+  const originText = await placeText(input.origin, deps);
+  const destinationText = input.destination && (await placeText(input.destination, deps));
+
   const ride = await Ride.create({
     channel: 'phone',
     contact: { name: input.name, phone: input.phone },
     origin: {
-      text: input.origin.text,
+      text: originText,
       references: input.origin.references,
       location: toPoint(input.origin),
     },
     destination: input.destination
-      ? { text: input.destination.text, location: toPoint(input.destination) }
+      ? { text: destinationText, location: toPoint(input.destination) }
       : undefined,
     distanceM: route?.distanceM,
     durationS: route?.durationS,
