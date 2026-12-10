@@ -1,343 +1,197 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import {
-  OPEN_RIDE_STATUSES,
-  landmarkLabel,
-  type DispatchSettings,
-  shortAddress,
-  type RideStatus,
-} from '@radiotaxi/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { landmarkLabel, shortAddress, type RideStatus } from '@radiotaxi/shared';
 import { api } from '../lib/api';
-import type { Driver, Ride, RidePlace } from '../lib/types';
+import { RIDE_STATUS_LABEL, minutes, money, time, useNow } from '../lib/format';
+import { useOperatorSocket } from '../lib/socket';
+import type { Driver, Ride } from '../lib/types';
 import { ErrorText } from '../components/ErrorText';
-import { useAuth } from '../lib/auth';
+import { DispatchSettings } from '../components/DispatchSettings';
+import type { PlaceEdit } from '../components/LiveMap';
+import { RideDetail } from '../components/RideDetail';
 
-const RIDE_STATUS_LABEL: Record<RideStatus, string> = {
-  draft: 'Borrador',
-  pending_review: 'Por revisar',
-  dispatching: 'Buscando unidad',
-  no_driver: 'Sin unidad',
-  assigned: 'Asignado',
-  driver_arriving: 'En camino',
-  arrived: 'Llegó',
-  in_progress: 'En viaje',
-  completed: 'Terminado',
-  cancelled: 'Cancelado',
-};
+// MapLibre pesa ~1 MB: se carga aparte para que la cola aparezca de inmediato
+const LiveMap = lazy(() => import('../components/LiveMap').then((m) => ({ default: m.LiveMap })));
 
-const OFFERABLE: RideStatus[] = ['pending_review', 'dispatching', 'no_driver'];
-const CANCELLABLE: RideStatus[] = [...OFFERABLE, 'assigned', 'driver_arriving', 'arrived'];
-const OFFER_RESULT = {
-  rejected: 'rechazó',
-  timeout: 'no contestó',
-  accepted: 'aceptó',
-  cancelled: 'oferta retirada',
-};
-
-const time = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-const money = (n: number) => `$${n.toLocaleString('es-MX')}`;
-const minutes = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
+/** Columnas de la cola, en el orden en que la operadora las atiende. */
+const COLUMNS: { title: string; statuses: RideStatus[]; alert?: boolean }[] = [
+  { title: 'Sin unidad', statuses: ['no_driver'], alert: true },
+  { title: 'Por revisar', statuses: ['pending_review'] },
+  { title: 'Buscando unidad', statuses: ['dispatching'] },
+  { title: 'En curso', statuses: ['assigned', 'driver_arriving', 'arrived', 'in_progress'] },
+];
+const CLOSED: RideStatus[] = ['completed', 'cancelled'];
 
 /**
- * Lista de viajes: búsqueda automática de unidad (Fase 4) u oferta manual a un conductor.
- * Se actualiza cada 5 s; la cola en tiempo real con mapa y chat llega en la Fase 5.
+ * Centro de operación (Fase 5): cola de pedidos en tiempo real, mapa en vivo de unidades y
+ * pedidos, y el detalle del viaje elegido con sus acciones. Los datos llegan por Socket.IO;
+ * la consulta cada 30 s es solo un respaldo.
  */
 export function RidesPage() {
-  const qc = useQueryClient();
+  const { connected } = useOperatorSocket();
   const rides = useQuery({
     queryKey: ['rides'],
     queryFn: () => api<Ride[]>('/rides'),
-    refetchInterval: 5_000,
+    refetchInterval: 30_000,
   });
   const drivers = useQuery({
     queryKey: ['drivers'],
     queryFn: () => api<Driver[]>('/drivers'),
-    refetchInterval: 5_000,
+    refetchInterval: 30_000,
   });
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['rides'] });
-    void qc.invalidateQueries({ queryKey: ['drivers'] });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [edit, setEdit] = useState<PlaceEdit | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+
+  const all = rides.data ?? [];
+  const open = all.filter((r) => !CLOSED.includes(r.status));
+  const closed = all.filter((r) => CLOSED.includes(r.status));
+  const selected = all.find((r) => r.id === selectedId) ?? null;
+  const select = (id: string | null) => {
+    setEdit(null);
+    setSelectedId(id);
   };
 
-  const offer = useMutation({
-    mutationFn: ({ rideId, driverId }: { rideId: string; driverId: string }) =>
-      api(`/rides/${rideId}/offer`, { method: 'POST', body: { driverId } }),
-    onSuccess: refresh,
-  });
-  const dispatch = useMutation({
-    mutationFn: (rideId: string) => api(`/rides/${rideId}/dispatch`, { method: 'POST' }),
-    onSuccess: refresh,
-  });
-  const cancel = useMutation({
-    mutationFn: (rideId: string) => api(`/rides/${rideId}/cancel`, { method: 'POST' }),
-    onSuccess: refresh,
-  });
+  // Esc cierra la corrección de dirección y, si no hay, el detalle
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (edit) setEdit(null);
+      else setSelectedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [edit]);
 
-  const available = drivers.data?.filter((d) => d.live.status === 'available' && d.vehicle) ?? [];
-  const open = rides.data?.filter((r) => OPEN_RIDE_STATUSES.includes(r.status)) ?? [];
-  const closed = rides.data?.filter((r) => !OPEN_RIDE_STATUSES.includes(r.status)) ?? [];
+  const liveDrivers = (drivers.data ?? []).filter((d) => d.active && d.live.status !== 'offline');
+  const free = liveDrivers.filter((d) => d.live.status === 'available').length;
 
   return (
-    <section>
-      <h2>Viajes</h2>
-      <p className="muted">
-        <strong>Buscar unidad</strong> ofrece el viaje al conductor más cercano y, si lo rechaza o
-        no contesta, pasa solo al siguiente. También puede ofrecérselo a mano a un conductor; en ese
-        caso, si no lo acepta, el viaje se queda en <em>Buscando unidad</em> hasta que decida.
-      </p>
-      <DispatchSettingsCard />
-      <ErrorText error={offer.error ?? dispatch.error ?? cancel.error ?? rides.error} />
+    <div className={`ops${selected ? ' with-detail' : ''}`}>
+      <div className="queue">
+        <div className="queue-head">
+          <h2>Viajes</h2>
+          <span className={`live-dot${connected ? ' on' : ''}`}>
+            {connected ? 'En vivo' : 'Reconectando…'}
+          </span>
+          <span className="spacer" />
+          <button className="link small" onClick={() => setShowSettings((v) => !v)}>
+            ⚙ Despacho
+          </button>
+        </div>
+        {showSettings && <DispatchSettings />}
+        <p className="small muted">
+          {liveDrivers.length} unidades conectadas · {free} libres
+        </p>
+        <ErrorText error={rides.error ?? drivers.error} />
 
-      <table>
-        <thead>
-          <tr>
-            <th>Hora</th>
-            <th>Cliente</th>
-            <th>Recoger</th>
-            <th>Destino</th>
-            <th>Tarifa</th>
-            <th>Estado</th>
-            <th>Conductor</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {open.map((r) => (
-            <RideRow
-              key={r.id}
-              ride={r}
-              available={available}
-              busy={offer.isPending || dispatch.isPending || cancel.isPending}
-              onOffer={(driverId) => offer.mutate({ rideId: r.id, driverId })}
-              onDispatch={() => dispatch.mutate(r.id)}
-              onCancel={() => {
-                if (
-                  window.confirm('¿Cancelar este viaje? Se le avisará al cliente por WhatsApp.')
-                ) {
-                  cancel.mutate(r.id);
-                }
-              }}
-            />
-          ))}
-        </tbody>
-      </table>
-      {rides.data && open.length === 0 && <p className="muted">No hay viajes abiertos.</p>}
-
-      {closed.length > 0 && (
-        <>
-          <h3 className="section-title">Terminados y cancelados (últimas 12 h)</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Hora</th>
-                <th>Cliente</th>
-                <th>Recoger</th>
-                <th>Destino</th>
-                <th>Cobrado</th>
-                <th>Estado</th>
-                <th>Conductor</th>
-                <th>Calificación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {closed.map((r) => (
-                <tr key={r.id} className="inactive">
-                  <td>{time(r.createdAt)}</td>
-                  <td>{r.customer?.name ?? '—'}</td>
-                  <td>{shortAddress(r.origin.text) || 'Ubicación compartida'}</td>
-                  <td>{shortAddress(r.destination?.text) || '—'}</td>
-                  <td>{r.fareFinal !== undefined ? money(r.fareFinal) : '—'}</td>
-                  <td>{RIDE_STATUS_LABEL[r.status]}</td>
-                  <td>{r.driver?.name ?? '—'}</td>
-                  <td title={r.rating ? `${r.rating} de 5` : undefined}>
-                    {r.rating ? '⭐'.repeat(r.rating) : '—'}
-                  </td>
-                </tr>
+        {COLUMNS.map((col) => {
+          const list = open.filter((r) => col.statuses.includes(r.status));
+          if (col.alert && !list.length) return null;
+          return (
+            <section key={col.title} className={`queue-col${col.alert ? ' alert' : ''}`}>
+              <h3>
+                {col.title} <span className="count">{list.length}</span>
+              </h3>
+              {list.map((r) => (
+                <RideCard
+                  key={r.id}
+                  ride={r}
+                  selected={r.id === selectedId}
+                  onClick={() => select(r.id)}
+                />
               ))}
-            </tbody>
-          </table>
-        </>
+            </section>
+          );
+        })}
+
+        {closed.length > 0 && (
+          <section className="queue-col">
+            <h3>
+              <button className="link" onClick={() => setShowClosed((v) => !v)}>
+                {showClosed ? '▾' : '▸'} Terminados y cancelados (12 h)
+              </button>{' '}
+              <span className="count">{closed.length}</span>
+            </h3>
+            {showClosed &&
+              closed.map((r) => (
+                <RideCard
+                  key={r.id}
+                  ride={r}
+                  selected={r.id === selectedId}
+                  onClick={() => select(r.id)}
+                />
+              ))}
+          </section>
+        )}
+      </div>
+
+      <Suspense fallback={<div className="live-map center muted">Cargando mapa…</div>}>
+        <LiveMap
+          drivers={drivers.data ?? []}
+          rides={selected && CLOSED.includes(selected.status) ? [...open, selected] : open}
+          selectedId={selectedId}
+          onSelect={select}
+          edit={edit}
+          onEditMove={(p) => setEdit((e) => (e ? { ...e, ...p } : e))}
+        />
+      </Suspense>
+
+      {selected && (
+        <RideDetail ride={selected} onClose={() => select(null)} edit={edit} onEdit={setEdit} />
       )}
-    </section>
+    </div>
   );
 }
 
-function RideRow({
+function RideCard({
   ride: r,
-  available,
-  busy,
-  onOffer,
-  onDispatch,
-  onCancel,
+  selected,
+  onClick,
 }: {
   ride: Ride;
-  available: Driver[];
-  busy: boolean;
-  onOffer: (driverId: string) => void;
-  onDispatch: () => void;
-  onCancel: () => void;
+  selected: boolean;
+  onClick: () => void;
 }) {
-  const [driverId, setDriverId] = useState('');
+  const now = useNow(30_000);
   const pending = r.offers.find((o) => !o.response);
-  const last = r.offers.at(-1);
-  const accepted = r.offers.find((o) => o.response === 'accepted');
-  // Buscando sola: entre una oferta automática y la siguiente.
-  const searching = r.status === 'dispatching' && r.autoDispatch;
-  const lastNote =
-    !pending && last?.response && OFFERABLE.includes(r.status)
-      ? `${last.driver?.name ?? 'Conductor'}: ${OFFER_RESULT[last.response]}`
-      : null;
-
-  return (
-    <tr className={r.status === 'no_driver' ? 'alert' : undefined}>
-      <td>{time(r.createdAt)}</td>
-      <td>{r.customer?.name ?? r.customer?.waId ?? '—'}</td>
-      <td>
-        <Place place={r.origin} />
-      </td>
-      <td>
-        {r.destination ? (
-          <Place place={r.destination} />
-        ) : (
-          <span className="muted">Sin destino</span>
-        )}
-      </td>
-      <td>{r.fareEstimate !== undefined ? `~${money(r.fareEstimate)}` : '—'}</td>
-      <td>
-        <span className={`badge ride-${r.status}`}>{RIDE_STATUS_LABEL[r.status]}</span>
-        {lastNote && <div className="small muted">{lastNote}</div>}
-      </td>
-      <td>
-        {r.driver ? (
-          <>
-            {r.driver.name}
-            {r.vehicle ? ` · #${r.vehicle.unitNumber}` : ''}
-            {accepted?.etaS !== undefined && r.status === 'assigned' && (
-              <div className="small muted">Llega en ~{minutes(accepted.etaS)}</div>
-            )}
-          </>
-        ) : pending ? (
-          <span className="muted">
-            Esperando a {pending.driver?.name ?? 'conductor'}
-            {pending.etaS !== undefined ? ` (a ${minutes(pending.etaS)})` : ''}…
-          </span>
-        ) : searching ? (
-          <span className="muted">Buscando el siguiente conductor…</span>
-        ) : OFFERABLE.includes(r.status) ? (
-          <div className="offer-picker">
-            <button disabled={busy} onClick={onDispatch}>
-              {r.status === 'no_driver' ? 'Buscar de nuevo' : 'Buscar unidad'}
-            </button>
-            <select value={driverId} onChange={(e) => setDriverId(e.target.value)}>
-              <option value="">{available.length ? 'Elegir conductor' : 'Nadie disponible'}</option>
-              {available.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                  {d.vehicle ? ` · #${d.vehicle.unitNumber}` : ''}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={!driverId || busy}
-              onClick={() => {
-                onOffer(driverId);
-                setDriverId('');
-              }}
-            >
-              Ofrecer a
-            </button>
-          </div>
-        ) : (
-          '—'
-        )}
-      </td>
-      <td className="actions">
-        {CANCELLABLE.includes(r.status) && (
-          <button className="link" disabled={busy} onClick={onCancel}>
-            Cancelar
-          </button>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-/** Dirección corta + lugar conocido cercano; la completa queda en el tooltip. */
-function Place({ place }: { place: RidePlace }) {
-  return (
-    <div title={place.text}>
-      {shortAddress(place.text) || 'Ubicación compartida'}
-      {place.landmark && <div className="small">{landmarkLabel(place.landmark)}</div>}
-      {place.references && <div className="small muted">{place.references}</div>}
-    </div>
-  );
-}
-
-/** Solo el admin cambia el modo; la operadora lo ve para saber si debe aprobar los pedidos. */
-function DispatchSettingsCard() {
-  const qc = useQueryClient();
-  const isAdmin = useAuth().user?.role === 'admin';
-  const settings = useQuery({
-    queryKey: ['settings', 'dispatch'],
-    queryFn: () => api<DispatchSettings>('/settings/dispatch'),
-  });
-  const save = useMutation({
-    mutationFn: (body: Partial<DispatchSettings>) =>
-      api<DispatchSettings>('/settings/dispatch', { method: 'PUT', body }),
-    onSuccess: (data) => qc.setQueryData(['settings', 'dispatch'], data),
-  });
-  const s = settings.data;
-  if (!s) return <ErrorText error={settings.error} />;
-
-  const modeText =
-    s.dispatchMode === 'auto'
-      ? 'Automático: los pedidos del bot buscan unidad solos.'
-      : 'Revisión: los pedidos del bot esperan a que la central pulse «Buscar unidad».';
-
-  if (!isAdmin) {
-    return (
-      <p className="small muted">
-        Despacho {modeText} Cada conductor tiene {s.offerTimeoutS} s para aceptar.
-      </p>
-    );
+  const isOpen = !CLOSED.includes(r.status);
+  const waitMin = Math.floor((now - Date.parse(r.createdAt)) / 60_000);
+  let note: string | null = null;
+  if (r.driver) {
+    note = `${r.driver.name}${r.vehicle ? ` · #${r.vehicle.unitNumber}` : ''}`;
+  } else if (pending) {
+    const eta = pending.etaS !== undefined ? ` (${minutes(pending.etaS)})` : '';
+    note = `Ofrecido a ${pending.driver?.name ?? 'conductor'}${eta}`;
+  } else if (r.status === 'dispatching' && r.autoDispatch) {
+    note = 'Buscando el siguiente…';
   }
+
   return (
-    <div className="card inline dispatch-settings">
-      <label>
-        Despacho de pedidos del bot
-        <select
-          value={s.dispatchMode}
-          disabled={save.isPending}
-          onChange={(e) =>
-            save.mutate({ dispatchMode: e.target.value as DispatchSettings['dispatchMode'] })
-          }
-        >
-          <option value="review">Revisión (la central aprueba)</option>
-          <option value="auto">Automático</option>
-        </select>
-      </label>
-      <label>
-        Segundos para aceptar
-        <input
-          type="number"
-          min={15}
-          max={120}
-          defaultValue={s.offerTimeoutS}
-          key={s.offerTimeoutS}
-          disabled={save.isPending}
-          onBlur={(e) => {
-            const n = Number(e.target.value);
-            if (n !== s.offerTimeoutS && Number.isInteger(n) && n >= 15 && n <= 120) {
-              save.mutate({ offerTimeoutS: n });
-            } else {
-              e.target.value = String(s.offerTimeoutS);
-            }
-          }}
-        />
-      </label>
-      <p className="small muted">{modeText}</p>
-      <ErrorText error={save.error} />
-    </div>
+    <button className={`ride-card${selected ? ' selected' : ''}`} onClick={onClick}>
+      <div className="ride-card-top">
+        <strong>{r.customer?.name ?? r.customer?.waId ?? 'Cliente'}</strong>
+        <span className="small muted">
+          {time(r.createdAt)}
+          {isOpen && waitMin >= 1 && ` · hace ${waitMin} min`}
+        </span>
+      </div>
+      <div className="small">
+        {shortAddress(r.origin.text) || 'Ubicación compartida'}
+        {r.origin.landmark && <span className="muted"> · {landmarkLabel(r.origin.landmark)}</span>}
+      </div>
+      <div className="ride-card-bottom small">
+        <span className={`badge ride-${r.status}`}>{RIDE_STATUS_LABEL[r.status]}</span>
+        {note && <span className="muted">{note}</span>}
+        <span className="spacer" />
+        <span>
+          {r.fareFinal !== undefined
+            ? money(r.fareFinal)
+            : r.fareEstimate !== undefined && `~${money(r.fareEstimate)}`}
+          {r.rating ? ` ${'⭐'.repeat(r.rating)}` : ''}
+        </span>
+      </div>
+    </button>
   );
 }

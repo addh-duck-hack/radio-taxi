@@ -1,4 +1,4 @@
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { LoginPage } from './pages/LoginPage';
 import { DriversPage } from './pages/DriversPage';
@@ -9,6 +9,8 @@ import { RidesPage } from './pages/RidesPage';
 
 export function App() {
   const { user, loading, logout } = useAuth();
+  // El centro de operación (cola + mapa) usa toda la pantalla
+  const fullScreen = useLocation().pathname.startsWith('/viajes');
 
   const isAdmin = user?.role === 'admin';
 
@@ -40,7 +42,7 @@ export function App() {
           Salir
         </button>
       </header>
-      <main>
+      <main className={fullScreen ? 'full' : undefined}>
         <Routes>
           <Route path="/viajes" element={<RidesPage />} />
           <Route path="/turnos" element={<ShiftsPage />} />

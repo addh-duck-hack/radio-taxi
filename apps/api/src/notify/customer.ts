@@ -95,11 +95,14 @@ export function notifyStatusChange(rideId: string, change: Change) {
         // Si canceló el cliente, el bot ya le contestó
         if (change.actor !== 'customer') msg = m.rideCancelledByCentral();
         break;
-      case 'dispatching':
-        if ((change.payload as { reason?: string } | undefined)?.reason === 'driver_released') {
+      case 'dispatching': {
+        // El conductor soltó el viaje o la central se lo quitó: mismo aviso al cliente
+        const reason = (change.payload as { reason?: string } | undefined)?.reason;
+        if (reason === 'driver_released' || reason === 'reassigned') {
           msg = m.driverReleased();
         }
         break;
+      }
     }
     if (msg) await sendTo(ride, msg);
   }, rideId);

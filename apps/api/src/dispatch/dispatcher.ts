@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
-import { distanceMeters, type RideStatus } from '@radiotaxi/shared';
+import { distanceMeters, type DriverCandidateView, type RideStatus } from '@radiotaxi/shared';
 import { Driver, Ride, Shift, getSettings } from '../models/index.js';
 import { HttpError } from '../plugins/errors.js';
 import { offerRide, onOfferClosed } from '../rides/lifecycle.js';
@@ -117,6 +117,84 @@ interface Candidate {
   etaS: number;
 }
 
+interface Nearby {
+  id: string;
+  lat: number;
+  lng: number;
+}
+
+type Ranked = Candidate & { distanceM: number; etaSource: 'route' | 'line' };
+
+/** Disponibles con turno abierto y GPS reciente dentro del radio, del más cercano al más lejano. */
+async function nearby(
+  origin: LatLng,
+  radiusM: number,
+  limit: number,
+  exclude: Set<string> = new Set(),
+): Promise<Nearby[]> {
+  const settings = await getSettings();
+  const onShift = (await Shift.distinct('driver', { open: true })).filter(
+    (id) => !exclude.has(String(id)),
+  );
+  if (!onShift.length) return [];
+  const fresh = new Date(Date.now() - settings.gpsStaleS * 1000);
+  const drivers = await Driver.find({
+    _id: { $in: onShift },
+    active: true,
+    'live.status': 'available',
+    'live.updatedAt': { $gte: fresh },
+    'live.location': {
+      $near: {
+        $geometry: { type: 'Point', coordinates: [origin.lng, origin.lat] },
+        $maxDistance: radiusM,
+      },
+    },
+  })
+    .limit(limit)
+    .select('live.location');
+  return drivers.map((d) => {
+    const [lng, lat] = d.live.location!.coordinates;
+    return { id: d.id as string, lat: lat!, lng: lng! };
+  });
+}
+
+/** Llegada estimada sin Google: línea recta × 1.4 a velocidad de ciudad. */
+const lineEtaS = (distanceM: number) => Math.round((distanceM * 1.4) / ((CITY_KMH * 1000) / 3600));
+
+/**
+ * Ordena por tiempo real de llegada: una ruta con un solo conductor, una matriz (N orígenes →
+ * 1 destino) con varios. Si Google falla, por distancia con la llegada estimada en línea recta.
+ */
+async function rankByEta(found: Nearby[], origin: LatLng): Promise<Ranked[]> {
+  const byDistance: Ranked[] = found.map((d) => {
+    const distanceM = Math.round(distanceMeters(d, origin));
+    return { id: d.id, distanceM, etaS: lineEtaS(distanceM), etaSource: 'line' };
+  });
+  if (!routing || !found.length) return byDistance;
+
+  if (found.length === 1) {
+    const leg = await routing.route(found[0]!, origin).catch(() => null);
+    return leg ? [{ ...byDistance[0]!, etaS: leg.durationS, etaSource: 'route' }] : byDistance;
+  }
+  try {
+    const legs = await routing.matrix(found, origin);
+    const routed = byDistance
+      .map((b, i): Ranked | null => {
+        const etaS = legs[i]?.durationS;
+        return etaS === undefined ? null : { ...b, etaS, etaSource: 'route' };
+      })
+      .filter((c): c is Ranked => c !== null)
+      .sort((a, b) => a.etaS - b.etaS);
+    // Los que Google no pudo calcular van al final, por distancia
+    const rest = byDistance.filter((b) => !routed.some((r) => r.id === b.id));
+    return [...routed, ...rest];
+  } catch (err) {
+    log?.warn({ err }, 'matriz de rutas falló; se ordena por distancia');
+    return byDistance;
+  }
+}
+
+/** Candidatos de la búsqueda automática: el radio crece hasta encontrar a alguien. */
 async function candidates(
   ride: {
     offers: { driver: unknown; sentAt?: Date | null }[];
@@ -129,63 +207,44 @@ async function candidates(
   const already = new Set(
     ride.offers.filter((o) => o.sentAt && o.sentAt >= since).map((o) => String(o.driver)),
   );
-  const onShift = (await Shift.distinct('driver', { open: true })).filter(
-    (id) => !already.has(String(id)),
-  );
-  if (!onShift.length) return [];
-
-  const fresh = new Date(Date.now() - settings.gpsStaleS * 1000);
-  let found: { id: string; lat: number; lng: number }[] = [];
   for (const radius of settings.radiiM) {
-    const drivers = await Driver.find({
-      _id: { $in: onShift },
-      active: true,
-      'live.status': 'available',
-      'live.updatedAt': { $gte: fresh },
-      'live.location': {
-        $near: {
-          $geometry: { type: 'Point', coordinates: [origin.lng, origin.lat] },
-          $maxDistance: radius,
-        },
-      },
-    })
-      .limit(settings.maxCandidates)
-      .select('live.location');
-    if (drivers.length) {
-      found = drivers.map((d) => {
-        const [lng, lat] = d.live.location!.coordinates;
-        return { id: d.id as string, lat: lat!, lng: lng! };
-      });
-      break;
-    }
+    const found = await nearby(origin, radius, settings.maxCandidates, already);
+    if (found.length) return rankByEta(found, origin);
   }
-  if (!found.length) return [];
+  return [];
+}
 
-  // Por distancia (ya vienen así de $near), con una llegada estimada en línea recta
-  const byDistance = found.map((d) => ({
-    id: d.id,
-    etaS: Math.round((distanceMeters(d, origin) * 1.4) / ((CITY_KMH * 1000) / 3600)),
+/** Para asignar a mano: hasta 10 conductores libres en el radio mayor, por tiempo de llegada. */
+const MANUAL_LIMIT = 10;
+
+/** Conductores libres para el viaje, del que llega primero al último (con nombre y unidad). */
+export async function rankDrivers(rideId: string): Promise<DriverCandidateView[]> {
+  const ride = await Ride.findById(rideId);
+  if (!ride) throw new HttpError(404, 'Viaje no encontrado');
+  const [lng, lat] = ride.origin.location?.coordinates ?? [];
+  if (lat === undefined || lng === undefined) return [];
+  const origin = { lat, lng };
+
+  const settings = await getSettings();
+  const radius = Math.max(...settings.radiiM);
+  const ranked = await rankByEta(await nearby(origin, radius, MANUAL_LIMIT), origin);
+  if (!ranked.length) return [];
+
+  const ids = ranked.map((r) => r.id);
+  const [drivers, shifts] = await Promise.all([
+    Driver.find({ _id: { $in: ids } }).select('name'),
+    Shift.find({ driver: { $in: ids }, open: true }).populate<{
+      vehicle: { unitNumber: string } | null;
+    }>('vehicle', 'unitNumber'),
+  ]);
+  const name = new Map(drivers.map((d) => [d.id as string, d.name]));
+  const unit = new Map(shifts.map((s) => [String(s.driver), s.vehicle?.unitNumber ?? null]));
+  return ranked.map((r) => ({
+    driverId: r.id,
+    name: name.get(r.id) ?? 'Conductor',
+    unitNumber: unit.get(r.id) ?? null,
+    distanceM: r.distanceM,
+    etaS: r.etaS,
+    etaSource: r.etaSource,
   }));
-  if (!routing || found.length === 1) {
-    if (routing && found.length === 1) {
-      const leg = await routing.route(found[0]!, origin).catch(() => null);
-      if (leg) return [{ id: found[0]!.id, etaS: leg.durationS }];
-    }
-    return byDistance;
-  }
-
-  // Reordenar por tiempo real de llegada: una sola llamada de matriz (N orígenes → 1 destino)
-  try {
-    const legs = await routing.matrix(found, origin);
-    const routed = found
-      .map((d, i) => ({ id: d.id, etaS: legs[i]?.durationS }))
-      .filter((c): c is Candidate => c.etaS !== undefined)
-      .sort((a, b) => a.etaS - b.etaS);
-    // Los que Google no pudo calcular van al final, por distancia
-    const rest = byDistance.filter((b) => !routed.some((r) => r.id === b.id));
-    return [...routed, ...rest];
-  } catch (err) {
-    log?.warn({ err }, 'matriz de rutas falló; se ordena por distancia');
-    return byDistance;
-  }
 }

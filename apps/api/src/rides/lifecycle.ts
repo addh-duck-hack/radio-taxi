@@ -4,6 +4,7 @@ import {
   DRIVER_RELEASABLE,
   NEXT_DRIVER_STEP,
   OPERATOR_EVENTS,
+  REASSIGNABLE,
   type DriverRideStepInput,
   type DriverStatus,
   type RideStatus,
@@ -269,6 +270,35 @@ export async function releaseRide(rideId: string, driverId: string) {
   if (!updated) throw new HttpError(409, 'El viaje cambió de estado; actualice la pantalla');
   await setDriverStatus(driverId, 'available');
   offerClosedHandler(updated.id);
+  return updated;
+}
+
+/**
+ * La central le quita el viaje al conductor que lo aceptó (no avanza, se descompuso…) para
+ * dárselo a otro. Queda en `dispatching` sin búsqueda automática: la operadora decide si
+ * pulsa "Buscar unidad" o se lo ofrece a alguien en específico.
+ */
+export async function reassignRide(rideId: string, actor: string) {
+  const ride = await Ride.findById(rideId);
+  if (!ride) throw new HttpError(404, 'Viaje no encontrado');
+  if (!REASSIGNABLE.includes(ride.status) || !ride.driver) {
+    throw new HttpError(409, 'Solo se puede reasignar antes de que el conductor llegue');
+  }
+  const previous = String(ride.driver);
+  const updated = await transitionRide(
+    ride,
+    'dispatching',
+    actor,
+    { reason: 'reassigned', driver: previous },
+    { set: { autoDispatch: false }, unset: ['driver', 'vehicle'] },
+  );
+  if (!updated) throw new HttpError(409, 'El viaje cambió de estado; actualice la lista');
+  await setDriverStatus(previous, 'available');
+  // El viaje ya no tiene conductor: a él se le avisa aparte para que su app lo suelte
+  realtime.toDriver(previous, DRIVER_EVENTS.rideUpdated, {
+    rideId: updated.id,
+    status: updated.status,
+  });
   return updated;
 }
 

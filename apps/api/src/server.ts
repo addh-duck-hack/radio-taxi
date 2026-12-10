@@ -45,6 +45,9 @@ if (wa && config.REDIS_URL) {
 extras.routing =
   deps?.routing ??
   (config.GOOGLE_MAPS_API_KEY ? new GoogleRouting(config.GOOGLE_MAPS_API_KEY) : null);
+extras.landmarks =
+  deps?.landmarks ??
+  (config.GOOGLE_MAPS_API_KEY ? new GooglePlaces(config.GOOGLE_MAPS_API_KEY) : null);
 const app = await buildApp(config, true, extras);
 if (deps) {
   deps.log = app.log;

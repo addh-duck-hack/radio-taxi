@@ -14,7 +14,7 @@ import { rideRoutes } from './routes/rides.js';
 import { driverMeRoutes } from './routes/driverMe.js';
 import { attachRealtime } from './realtime/io.js';
 import { configureDispatcher } from './dispatch/dispatcher.js';
-import type { RoutingProvider } from './routing/types.js';
+import type { LandmarkFinder, RoutingProvider } from './routing/types.js';
 import { settingsRoutes } from './routes/settings.js';
 import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
@@ -23,6 +23,8 @@ export interface AppExtras {
   whatsapp?: WebhookOptions;
   /** Para ordenar candidatos por tiempo de llegada; sin Google se ordena por distancia. */
   routing?: RoutingProvider | null;
+  /** Lugar de referencia al corregir una dirección desde el panel. */
+  landmarks?: LandmarkFinder | null;
 }
 
 export async function buildApp(
@@ -53,7 +55,11 @@ export async function buildApp(
       await api.register(shiftRoutes, { prefix: '/shifts' });
       await api.register(botMessageRoutes, { prefix: '/bot-messages' });
       await api.register(paymentMethodRoutes, { prefix: '/payment-methods' });
-      await api.register(rideRoutes, { prefix: '/rides' });
+      await api.register(rideRoutes, {
+        prefix: '/rides',
+        routing: extras.routing,
+        landmarks: extras.landmarks,
+      });
       await api.register(settingsRoutes, { prefix: '/settings' });
       await api.register(driverMeRoutes, { prefix: '/driver/me' });
     },

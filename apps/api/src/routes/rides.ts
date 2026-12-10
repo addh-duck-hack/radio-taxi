@@ -1,18 +1,24 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { OPEN_RIDE_STATUSES, RideOfferInput } from '@radiotaxi/shared';
+import { OPEN_RIDE_STATUSES, RideOfferInput, RidePlaceInput } from '@radiotaxi/shared';
 import { Ride } from '../models/index.js';
 import { HttpError } from '../plugins/errors.js';
-import { cancelRide, offerRide } from '../rides/lifecycle.js';
-import { startDispatch } from '../dispatch/dispatcher.js';
+import { cancelRide, offerRide, reassignRide } from '../rides/lifecycle.js';
+import { rankDrivers, startDispatch } from '../dispatch/dispatcher.js';
+import { editRidePlace, type EditPlaceDeps } from '../rides/editPlace.js';
 
 /** Finalizados que se siguen mostrando en la lista del panel. */
 const RECENT_MS = 12 * 60 * 60 * 1000;
 
 /**
- * Viajes para el panel: lista, búsqueda automática (Dispatcher), oferta a mano y cancelar.
- * La cola completa en tiempo real, el mapa y el chat llegan en la Fase 5.
+ * Viajes para el panel: lista, búsqueda automática (Dispatcher), oferta a mano, reasignar,
+ * corregir la dirección en el mapa y cancelar.
  */
-export const rideRoutes: FastifyPluginAsync = async (app) => {
+export const rideRoutes: FastifyPluginAsync<EditPlaceDeps> = async (app, opts) => {
+  const placeDeps: EditPlaceDeps = {
+    routing: opts.routing,
+    landmarks: opts.landmarks,
+    log: app.log,
+  };
   app.addHook('preHandler', app.requireRole('admin', 'operator'));
 
   app.get('/', async () => {
@@ -42,6 +48,22 @@ export const rideRoutes: FastifyPluginAsync = async (app) => {
     const result = await startDispatch(req.params.id, `user:${req.user.sub}`);
     const ride = await Ride.findById(req.params.id);
     return { id: req.params.id, status: ride?.status, ...result };
+  });
+
+  /** Conductores libres ordenados por tiempo de llegada, para ofrecer a mano. */
+  app.get<{ Params: { id: string } }>('/:id/candidates', async (req) => rankDrivers(req.params.id));
+
+  /** Quitarle el viaje al conductor que lo aceptó (antes de llegar) para dárselo a otro. */
+  app.post<{ Params: { id: string } }>('/:id/reassign', async (req) => {
+    const ride = await reassignRide(req.params.id, `user:${req.user.sub}`);
+    return { id: ride.id, status: ride.status };
+  });
+
+  /** Mover el pin de recogida o destino (y corregir el texto). */
+  app.patch<{ Params: { id: string } }>('/:id/place', async (req) => {
+    const input = RidePlaceInput.parse(req.body);
+    const ride = await editRidePlace(req.params.id, input, `user:${req.user.sub}`, placeDeps);
+    return { id: ride.id, status: ride.status, fareEstimate: ride.fareEstimate };
   });
 
   app.post<{ Params: { id: string } }>('/:id/cancel', async (req) => {

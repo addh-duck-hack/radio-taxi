@@ -13,9 +13,11 @@
   "dependencies": {
     "@radiotaxi/shared": "^0.1.0",
     "@tanstack/react-query": "^5.104.5",
+    "maplibre-gl": "^6.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.4",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

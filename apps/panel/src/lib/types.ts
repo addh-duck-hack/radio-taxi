@@ -23,6 +23,7 @@ export interface Driver {
   active: boolean;
   live: {
     status: DriverStatus;
+    heading?: number;
     /** Último GPS recibido. */
     updatedAt?: string;
     location?: { coordinates: [number, number] };
@@ -41,6 +42,8 @@ export interface RidePlace {
   text?: string;
   references?: string;
   landmark?: { name: string; distanceM: number };
+  /** GeoJSON: [lng, lat]. */
+  location?: { coordinates: [number, number] };
 }
 
 export interface Ride {
@@ -51,6 +54,10 @@ export interface Ride {
   destination?: RidePlace;
   fareEstimate?: number;
   fareFinal?: number;
+  distanceM?: number;
+  durationS?: number;
+  paymentMethod?: string;
+  statusTimes?: Partial<Record<RideStatus, string>>;
   rating?: number;
   autoDispatch?: boolean;
   customer?: { id: string; name?: string; waId?: string };

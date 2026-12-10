@@ -6,3 +6,4 @@ export * from './botTexts.js';
 export * from './paymentMethods.js';
 export * from './driverApp.js';
 export * from './dispatch.js';
+export * from './operator.js';
