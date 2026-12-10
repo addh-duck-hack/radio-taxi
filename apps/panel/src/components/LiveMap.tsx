@@ -281,7 +281,13 @@ export function LiveMap({ drivers, rides, selectedId, onSelect, edit, onEditMove
     }
   }, [edit]);
 
-  return <div ref={box} className={`live-map${edit ? ' editing' : ''}`} />;
+  // La clase se cambia a mano: si React reescribe className se pierden las de MapLibre
+  // (maplibregl-map, que posiciona el lienzo) y el mapa se sale de su columna.
+  useEffect(() => {
+    box.current?.classList.toggle('editing', !!edit);
+  }, [!!edit]);
+
+  return <div ref={box} className="live-map" />;
 }
 
 function line(a: [number, number], b: [number, number], color: string): LineFeature {

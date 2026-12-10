@@ -22,6 +22,8 @@ interface PlaceState {
 }
 
 const empty = (): PlaceState => ({ text: '' });
+/** Texto de un lugar que solo se marcó en el mapa. */
+const MAP_ONLY = 'Punto marcado en el mapa';
 
 /**
  * Pedido por teléfono (Fase 5, parte 3): la operadora captura el viaje mientras habla con el
@@ -106,14 +108,15 @@ export function PhoneOrderForm({
     if (destination.text.trim() && !destination.point) {
       return setFormError('Busque el destino o márquelo en el mapa (o déjelo vacío)');
     }
+    // Marcado solo en el mapa (sin escribir la dirección): se guarda con una etiqueta
+    const label = (p: PlaceState) => p.text.trim() || MAP_ONLY;
     create.mutate({
       name,
       phone,
-      origin: { ...origin.point, text: origin.text, references },
-      destination:
-        destination.point && destination.text.trim()
-          ? { ...destination.point, text: destination.text }
-          : undefined,
+      origin: { ...origin.point, text: label(origin), references },
+      destination: destination.point
+        ? { ...destination.point, text: label(destination) }
+        : undefined,
       paymentMethod: paymentMethod || undefined,
       notes,
       dispatch,
