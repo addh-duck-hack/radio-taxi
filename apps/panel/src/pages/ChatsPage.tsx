@@ -129,7 +129,11 @@ function Thread({ customerId }: { customerId: string }) {
   // Siempre al final de la conversación cuando llega algo nuevo
   const bottom = useRef<HTMLDivElement>(null);
   const count = thread.data?.messages.length ?? 0;
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'end' }), [count]);
+  // Con llaves: en Chrome reciente scrollIntoView devuelve una promesa y React la tomaría como
+  // función de limpieza (al cambiar de chat tronaba con "is not a function")
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: 'end' });
+  }, [count]);
 
   if (!thread.data) {
     return (
