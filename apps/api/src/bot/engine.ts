@@ -1,7 +1,14 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { Types } from 'mongoose';
-import { canTransition, type RideStatus } from '@radiotaxi/shared';
-import { Customer, Ride, WaMessage, getSettings, paymentMethodsOf } from '../models/index.js';
+import { canTransition, describeHours, isWithinHours, type RideStatus } from '@radiotaxi/shared';
+import {
+  Customer,
+  Ride,
+  WaMessage,
+  getSettings,
+  operatorHoursOf,
+  paymentMethodsOf,
+} from '../models/index.js';
 import { estimateFare } from '../fare/estimate.js';
 import { cancelRide } from '../rides/lifecycle.js';
 import {
@@ -464,6 +471,12 @@ class Conversation {
   }
 
   private async requestHuman() {
+    // Fuera del horario de las operadoras el bot no se calla: dice el horario y sigue atendiendo
+    const settings = await getSettings();
+    const hours = operatorHoursOf(settings);
+    if (!isWithinHours(hours, this.now(), settings.timezone)) {
+      return this.send(this.msg.humanClosed(describeHours(hours)));
+    }
     await Customer.updateOne(
       { _id: this.customerId },
       { needsHuman: true, needsHumanAt: this.now(), $unset: { humanBy: 1 } },

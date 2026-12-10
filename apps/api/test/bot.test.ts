@@ -250,6 +250,26 @@ describe('bot: casos especiales', () => {
     expect(await WaMessage.countDocuments({ customer: customer!._id, direction: 'in' })).toBe(3);
   });
 
+  it('fuera del horario de las operadoras dice el horario y el bot sigue atendiendo', async () => {
+    // El reloj del bot es viernes 12:00 en CDMX; ese día no hay operadoras
+    const closed = { open: false, from: '07:00', to: '22:00' };
+    const open = { open: true, from: '07:00', to: '22:00' };
+    await Settings.deleteMany({});
+    await Settings.create({
+      operatorHours: { alwaysOpen: false, days: [closed, open, open, open, open, closed, closed] },
+    });
+    try {
+      const waId = '5215500000013';
+      const { say } = chat(waId);
+      const out = await say('operador');
+      expect(bodyOf(out[0])).toContain('de lunes a jueves de 07:00 a 22:00');
+      expect((await Customer.findOne({ waId }))!.needsHuman).toBe(false);
+      expect(await say('Hola')).not.toHaveLength(0);
+    } finally {
+      await Settings.deleteMany({});
+    }
+  });
+
   it('"cancelar" a media conversación borra la sesión', async () => {
     const { say, deps } = chat('5215500000004');
     await say('Hola');

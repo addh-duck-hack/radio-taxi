@@ -1,5 +1,10 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
-import { DEFAULT_PAYMENT_METHODS, type PaymentMethod } from '@radiotaxi/shared';
+import {
+  DEFAULT_OPERATOR_HOURS,
+  DEFAULT_PAYMENT_METHODS,
+  type OperatorHours,
+  type PaymentMethod,
+} from '@radiotaxi/shared';
 import { cleanJSON } from '../lib/toJSON.js';
 
 const PaymentMethodSchema = new Schema(
@@ -38,6 +43,14 @@ const SettingsSchema = new Schema(
       type: [PaymentMethodSchema],
       default: () => DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m })),
     },
+    /** Horario de las operadoras (ver packages/shared/src/operatorHours.ts). */
+    operatorHours: {
+      alwaysOpen: { type: Boolean, default: DEFAULT_OPERATOR_HOURS.alwaysOpen },
+      days: {
+        type: [new Schema({ open: Boolean, from: String, to: String }, { _id: false })],
+        default: () => DEFAULT_OPERATOR_HOURS.days.map((d) => ({ ...d })),
+      },
+    },
     fare: {
       base: { type: Number, default: 15 },
       perKm: { type: Number, default: 9 },
@@ -62,6 +75,24 @@ export function paymentMethodsOf(settings: { paymentMethods?: PaymentMethod[] | 
   return methods?.length
     ? methods.map(({ key, label, active }) => ({ key, label, active }))
     : DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m }));
+}
+
+/** Horario de las operadoras (el de fábrica si el documento es anterior a este campo). */
+export function operatorHoursOf(settings: {
+  operatorHours?: { alwaysOpen?: boolean | null; days?: unknown[] | null } | null;
+}): OperatorHours {
+  const h = settings.operatorHours;
+  if (!h || h.days?.length !== 7) {
+    return { ...DEFAULT_OPERATOR_HOURS, days: DEFAULT_OPERATOR_HOURS.days.map((d) => ({ ...d })) };
+  }
+  return {
+    alwaysOpen: h.alwaysOpen ?? DEFAULT_OPERATOR_HOURS.alwaysOpen,
+    days: (h.days as { open?: boolean; from?: string; to?: string }[]).map((d, i) => ({
+      open: Boolean(d.open),
+      from: d.from ?? DEFAULT_OPERATOR_HOURS.days[i]!.from,
+      to: d.to ?? DEFAULT_OPERATOR_HOURS.days[i]!.to,
+    })),
+  };
 }
 
 export async function getSettings() {

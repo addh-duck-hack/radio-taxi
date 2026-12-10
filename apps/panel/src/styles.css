@@ -898,3 +898,28 @@ a.button.block {
     padding: 12px;
   }
 }
+
+/* ── Horario de operadoras ───────────────────────────────────────── */
+.capitalize {
+  text-transform: capitalize;
+}
+label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0;
+}
+table.hours {
+  width: auto;
+  margin-bottom: 8px;
+}
+table.hours input[type='time'] {
+  font: inherit;
+  padding: 4px 6px;
+}
+.hours-note {
+  background: #fff3cd;
+  color: #8a6100;
+  padding: 6px 8px;
+  border-radius: 6px;
+}

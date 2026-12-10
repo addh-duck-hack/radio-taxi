@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { ChatMessageView, ChatSummary, ChatThread } from '@radiotaxi/shared';
+import type {
+  ChatMessageView,
+  ChatSummary,
+  ChatThread,
+  OperatorHoursView,
+} from '@radiotaxi/shared';
 import { api } from '../lib/api';
 import { RIDE_STATUS_LABEL, dialable, time, useNow } from '../lib/format';
 import { ErrorText } from '../components/ErrorText';
@@ -19,6 +24,12 @@ export function ChatsPage() {
   const chats = useQuery({
     queryKey: ['chats'],
     queryFn: () => api<ChatSummary[]>('/chats'),
+    refetchInterval: 60_000,
+  });
+  // Cada minuto: "fuera de horario" cambia solo con el reloj
+  const hours = useQuery({
+    queryKey: ['operator-hours'],
+    queryFn: () => api<OperatorHoursView>('/settings/operator-hours'),
     refetchInterval: 60_000,
   });
 
@@ -50,6 +61,12 @@ export function ChatsPage() {
         <div className="queue-head">
           <h2>Chats</h2>
         </div>
+        {hours.data && !hours.data.openNow && (
+          <p className="small hours-note">
+            🕐 Fuera del horario de operadoras: si un cliente pide operadora, el bot le dice el
+            horario y sigue atendiendo.
+          </p>
+        )}
         <ErrorText error={chats.error} />
         {section('Piden operadora', waiting, true)}
         {section('Atendiendo', attending)}

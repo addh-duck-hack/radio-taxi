@@ -153,6 +153,7 @@ export function botMessages(t: BotTexts) {
     nothingToCancel: () => text('nothingToCancel'),
     humanRequested: () => text('humanRequested'),
     humanReleased: () => text('humanReleased'),
+    humanClosed: (horario: string) => text('humanClosed', { horario }),
     unsupported: () => text('unsupported'),
     useButtons: () => text('useButtons'),
   };

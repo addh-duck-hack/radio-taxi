@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatSummary, ChatThread } from '@radiotaxi/shared';
-import { Customer, WaMessage } from '../src/models/index.js';
+import { Customer, Settings, WaMessage } from '../src/models/index.js';
 import { handleIncomingMessage, type BotDeps } from '../src/bot/engine.js';
 import { MemorySessionStore } from '../src/bot/session.js';
 import { invalidateBotTexts } from '../src/bot/texts.js';
@@ -35,7 +35,7 @@ afterAll(async () => {
   await stopTestApp(ctx);
 });
 beforeEach(async () => {
-  await Promise.all([Customer.deleteMany({}), WaMessage.deleteMany({})]);
+  await Promise.all([Customer.deleteMany({}), WaMessage.deleteMany({}), Settings.deleteMany({})]);
   invalidateBotTexts();
   sent = [];
 });
@@ -210,5 +210,35 @@ describe('describeMessage', () => {
         },
       }).options,
     ).toEqual(['⭐', '⭐⭐']);
+  });
+});
+
+describe('horario de las operadoras (ajustes)', () => {
+  const settings = (method: 'GET' | 'PUT', payload?: object, token = ctx.adminToken) =>
+    ctx.app.inject({
+      method,
+      url: '/api/v1/settings/operator-hours',
+      headers: bearer(token),
+      payload,
+    });
+  const day = (open: boolean) => ({ open, from: '08:00', to: '20:00' });
+
+  it('de fábrica atiende siempre; el admin lo cambia y la operadora solo lo lee', async () => {
+    const first = (await settings('GET', undefined, ctx.operatorToken)).json();
+    expect(first).toMatchObject({
+      alwaysOpen: true,
+      openNow: true,
+      timezone: 'America/Mexico_City',
+    });
+    expect(first.days).toHaveLength(7);
+
+    const body = { alwaysOpen: false, days: [false, true, true, true, true, true, false].map(day) };
+    expect((await settings('PUT', body, ctx.operatorToken)).statusCode).toBe(403);
+    const saved = await settings('PUT', body);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().summary).toBe('de lunes a viernes de 08:00 a 20:00');
+
+    const bad = await settings('PUT', { alwaysOpen: false, days: [day(true)] });
+    expect(bad.statusCode).toBe(400);
   });
 });

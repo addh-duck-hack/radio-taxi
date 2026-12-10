@@ -8,3 +8,4 @@ export * from './driverApp.js';
 export * from './dispatch.js';
 export * from './operator.js';
 export * from './chat.js';
+export * from './operatorHours.js';

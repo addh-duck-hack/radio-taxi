@@ -335,6 +335,20 @@ export const BOT_TEXTS = {
     kind: 'text',
     body: 'Una operadora le atenderá en breve por este mismo chat. 🙋‍♀️',
   },
+  humanClosed: {
+    group: 'cancel',
+    label: 'Operadoras fuera de horario',
+    help: 'Si pide operadora fuera del horario de atención (Bot de WhatsApp → Horario). El bot sigue atendiendo.',
+    kind: 'text',
+    body: 'En este momento no hay operadoras disponibles. 🕐 Le atendemos {horario}. Mientras tanto, el asistente puede tomar su pedido por aquí.',
+    vars: [
+      v(
+        'horario',
+        'Horario de las operadoras en palabras',
+        'de lunes a viernes de 07:00 a 22:00 y el sábado de 08:00 a 14:00',
+      ),
+    ],
+  },
   humanReleased: {
     group: 'cancel',
     label: 'Regresa el asistente',
