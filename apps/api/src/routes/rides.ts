@@ -1,10 +1,21 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { OPEN_RIDE_STATUSES, RideOfferInput, RidePlaceInput } from '@radiotaxi/shared';
+import {
+  GeocodeInput,
+  OPEN_RIDE_STATUSES,
+  RideOfferInput,
+  RidePlaceInput,
+} from '@radiotaxi/shared';
 import { Ride } from '../models/index.js';
 import { HttpError } from '../plugins/errors.js';
 import { cancelRide, offerRide, reassignRide } from '../rides/lifecycle.js';
 import { rankDrivers, startDispatch } from '../dispatch/dispatcher.js';
-import { editRidePlace, type EditPlaceDeps } from '../rides/editPlace.js';
+import { editRidePlace } from '../rides/editPlace.js';
+import {
+  callerHistory,
+  createPhoneRide,
+  geocodeAddress,
+  type PhoneOrderDeps,
+} from '../rides/phoneOrder.js';
 
 /** Finalizados que se siguen mostrando en la lista del panel. */
 const RECENT_MS = 12 * 60 * 60 * 1000;
@@ -13,9 +24,10 @@ const RECENT_MS = 12 * 60 * 60 * 1000;
  * Viajes para el panel: lista, búsqueda automática (Dispatcher), oferta a mano, reasignar,
  * corregir la dirección en el mapa y cancelar.
  */
-export const rideRoutes: FastifyPluginAsync<EditPlaceDeps> = async (app, opts) => {
-  const placeDeps: EditPlaceDeps = {
+export const rideRoutes: FastifyPluginAsync<PhoneOrderDeps> = async (app, opts) => {
+  const placeDeps: PhoneOrderDeps = {
     routing: opts.routing,
+    geocoder: opts.geocoder,
     landmarks: opts.landmarks,
     log: app.log,
   };
@@ -35,6 +47,23 @@ export const rideRoutes: FastifyPluginAsync<EditPlaceDeps> = async (app, opts) =
       .populate('vehicle', 'unitNumber plate')
       .populate('offers.driver', 'name');
     return rides.map((r) => r.toJSON());
+  });
+
+  /** Pedido por teléfono capturado por la operadora. */
+  app.post('/phone', async (req, reply) => {
+    const created = await createPhoneRide(req.body, `user:${req.user.sub}`, placeDeps);
+    return reply.code(201).send(created);
+  });
+
+  /** Nombre y direcciones anteriores de quien llama (por su teléfono). */
+  app.get<{ Querystring: { phone?: string } }>('/caller', async (req) =>
+    callerHistory(req.query.phone ?? ''),
+  );
+
+  /** Dirección escrita → punto en el mapa, dentro de la zona de servicio. */
+  app.post('/geocode', async (req) => {
+    const { address } = GeocodeInput.parse(req.body);
+    return geocodeAddress(address, placeDeps);
   });
 
   app.post<{ Params: { id: string } }>('/:id/offer', async (req) => {

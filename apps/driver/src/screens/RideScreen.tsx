@@ -71,6 +71,7 @@ export function RideScreen({
           <span className="tag">Cliente</span>
           <strong>{ride.customer.name ?? 'Cliente'}</strong>
         </div>
+        {ride.notes && <p className="notes">📝 {ride.notes}</p>}
         {phone && (
           <div className="row">
             <a className="button secondary" href={`tel:${phone}`}>

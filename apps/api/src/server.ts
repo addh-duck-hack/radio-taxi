@@ -48,6 +48,9 @@ extras.routing =
 extras.landmarks =
   deps?.landmarks ??
   (config.GOOGLE_MAPS_API_KEY ? new GooglePlaces(config.GOOGLE_MAPS_API_KEY) : null);
+extras.geocoder =
+  deps?.geocoder ??
+  (config.GOOGLE_MAPS_API_KEY ? new GoogleGeocoder(config.GOOGLE_MAPS_API_KEY) : null);
 const app = await buildApp(config, true, extras);
 if (deps) {
   deps.log = app.log;

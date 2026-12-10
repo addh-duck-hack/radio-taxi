@@ -13,6 +13,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { DRIVER_STATUS_LABEL, GPS_STALE_MS, RIDE_STATUS_LABEL, useNow } from '../lib/format';
 import type { Driver, Ride, RidePlace } from '../lib/types';
+import { DEFAULT_CENTER as CENTER } from '../lib/geo';
 
 setWorkerUrl(workerUrl);
 
@@ -21,8 +22,7 @@ setWorkerUrl(workerUrl);
  * Si algún día falla, se puede cambiar por otro estilo de MapLibre sin tocar el resto.
  */
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
-/** Pachuca, mientras no haya unidades ni pedidos que encuadrar. */
-const DEFAULT_CENTER: [number, number] = [-98.7333, 20.1167];
+const DEFAULT_CENTER: [number, number] = [CENTER.lng, CENTER.lat];
 
 export interface PlaceEdit {
   which: 'origin' | 'destination';
@@ -74,6 +74,8 @@ export function LiveMap({ drivers, rides, selectedId, onSelect, edit, onEditMove
   const driverMarkers = useRef(new Map<string, Marker>());
   const rideMarkers = useRef(new Map<string, Marker>());
   const editMarker = useRef<Marker | null>(null);
+  /** De qué lugar es el pin (A o B): si cambia, se vuelve a crear con la otra letra. */
+  const editWhich = useRef<PlaceEdit['which'] | null>(null);
   const framed = useRef(false);
   const [loaded, setLoaded] = useState(false);
   // Para que una unidad que dejó de mandar GPS se pinte gris aunque no lleguen eventos
@@ -253,12 +255,14 @@ export function LiveMap({ drivers, rides, selectedId, onSelect, edit, onEditMove
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    if (!edit) {
+    if (!edit || editWhich.current !== edit.which) {
       editMarker.current?.remove();
       editMarker.current = null;
-      return;
+      editWhich.current = null;
+      if (!edit) return;
     }
     if (!editMarker.current) {
+      editWhich.current = edit.which;
       const marker = new Marker({
         element: el('map-ride editing', edit.which === 'origin' ? 'A' : 'B', 'Arrástrelo'),
         anchor: 'center',

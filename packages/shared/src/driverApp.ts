@@ -152,6 +152,8 @@ export interface DriverRideView {
   distanceM: number | null;
   paymentLabel: string | null;
   customer: { name: string | null; phone: string | null };
+  /** Nota de la central (pedidos por teléfono), ej. "lleva silla de ruedas". */
+  notes: string | null;
 }
 
 export interface DriverMeView {

@@ -61,6 +61,9 @@ export interface Ride {
   rating?: number;
   autoDispatch?: boolean;
   customer?: { id: string; name?: string; waId?: string; needsHuman?: boolean };
+  /** Pedidos por teléfono: quien llamó (10 dígitos). */
+  contact?: { name: string; phone: string };
+  notes?: string;
   driver?: { id: string; name: string; phone: string };
   vehicle?: { id: string; unitNumber: string; plate: string };
   offers: {

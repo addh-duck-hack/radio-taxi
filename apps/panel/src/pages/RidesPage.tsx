@@ -9,6 +9,7 @@ import { ErrorText } from '../components/ErrorText';
 import { DispatchSettings } from '../components/DispatchSettings';
 import type { PlaceEdit } from '../components/LiveMap';
 import { RideDetail } from '../components/RideDetail';
+import { PhoneOrderForm } from '../components/PhoneOrderForm';
 
 // MapLibre pesa ~1 MB: se carga aparte para que la cola aparezca de inmediato
 const LiveMap = lazy(() => import('../components/LiveMap').then((m) => ({ default: m.LiveMap })));
@@ -51,6 +52,8 @@ export function RidesPage({ connected }: { connected: boolean }) {
   const [edit, setEdit] = useState<PlaceEdit | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
+  /** Capturando un pedido por teléfono (ocupa la columna del detalle). */
+  const [creating, setCreating] = useState(false);
 
   const all = rides.data ?? [];
   const open = all.filter((r) => !CLOSED.includes(r.status));
@@ -58,7 +61,13 @@ export function RidesPage({ connected }: { connected: boolean }) {
   const selected = all.find((r) => r.id === selectedId) ?? null;
   const select = (id: string | null) => {
     setEdit(null);
+    setCreating(false);
     setSelectedId(id);
+  };
+  const startPhoneOrder = () => {
+    setEdit(null);
+    setSelectedId(null);
+    setCreating(true);
   };
 
   // Esc cierra la corrección de dirección y, si no hay, el detalle
@@ -66,17 +75,18 @@ export function RidesPage({ connected }: { connected: boolean }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (edit) setEdit(null);
+      else if (creating) setCreating(false);
       else setSelectedId(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [edit]);
+  }, [edit, creating]);
 
   const liveDrivers = (drivers.data ?? []).filter((d) => d.active && d.live.status !== 'offline');
   const free = liveDrivers.filter((d) => d.live.status === 'available').length;
 
   return (
-    <div className={`ops${selected ? ' with-detail' : ''}`}>
+    <div className={`ops${selected || creating ? ' with-detail' : ''}`}>
       <div className="queue">
         <div className="queue-head">
           <h2>Viajes</h2>
@@ -88,6 +98,9 @@ export function RidesPage({ connected }: { connected: boolean }) {
             ⚙ Despacho
           </button>
         </div>
+        <button className="block phone-button" onClick={startPhoneOrder} disabled={creating}>
+          📞 Pedido por teléfono
+        </button>
         {showSettings && <DispatchSettings />}
         <p className="small muted">
           {liveDrivers.length} unidades conectadas · {free} libres
@@ -146,8 +159,23 @@ export function RidesPage({ connected }: { connected: boolean }) {
         />
       </Suspense>
 
-      {selected && (
-        <RideDetail ride={selected} onClose={() => select(null)} edit={edit} onEdit={setEdit} />
+      {creating ? (
+        <PhoneOrderForm
+          edit={edit}
+          onEdit={setEdit}
+          onClose={() => {
+            setEdit(null);
+            setCreating(false);
+          }}
+          onCreated={(id) => {
+            void rides.refetch();
+            select(id);
+          }}
+        />
+      ) : (
+        selected && (
+          <RideDetail ride={selected} onClose={() => select(null)} edit={edit} onEdit={setEdit} />
+        )
       )}
     </div>
   );
@@ -185,7 +213,8 @@ function RideCard({
               🙋{' '}
             </span>
           )}
-          {r.customer?.name ?? r.customer?.waId ?? 'Cliente'}
+          {r.channel === 'phone' && <span title="Pedido por teléfono">📞 </span>}
+          {r.customer?.name ?? r.contact?.name ?? r.customer?.waId ?? 'Cliente'}
         </strong>
         <span className="small muted">
           {time(r.createdAt)}

@@ -19,6 +19,7 @@ import {
   type RoutingProvider,
 } from '../routing/types.js';
 import { addLandmarks } from '../rides/landmarks.js';
+import { geocodeInArea } from '../routing/geocodeInArea.js';
 import { chatChanged, type MessageSender, type OutgoingMessage } from '../whatsapp/client.js';
 import type { IncomingContent, IncomingMessage } from '../whatsapp/payload.js';
 import { nationalNumber } from '../whatsapp/phone.js';
@@ -250,13 +251,7 @@ class Conversation {
   private async geocode(address: string) {
     if (!this.deps.geocoder) return null;
     try {
-      const settings = await getSettings();
-      const b = settings.serviceBounds;
-      const bounds =
-        b?.south != null && b.west != null && b.north != null && b.east != null
-          ? { south: b.south, west: b.west, north: b.north, east: b.east }
-          : undefined;
-      return await this.deps.geocoder.geocode(address, { area: settings.serviceArea, bounds });
+      return await geocodeInArea(this.deps.geocoder, address);
     } catch (err) {
       this.deps.log?.error({ err }, 'geocoding falló');
       return null;

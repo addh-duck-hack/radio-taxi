@@ -347,6 +347,13 @@ main.ride {
   display: block;
   font-size: 1.15rem;
 }
+.customer .notes {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff3cd;
+  color: #6b4d00;
+}
 .ride > .primary.big,
 .finish {
   margin-top: auto;

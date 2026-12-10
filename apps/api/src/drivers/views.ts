@@ -90,7 +90,14 @@ export async function driverMe(driverId: string): Promise<DriverMeView> {
       fareEstimate: ride.fareEstimate ?? null,
       distanceM: ride.distanceM ?? null,
       paymentLabel: label(ride.paymentMethod),
-      customer: { name: customer?.name ?? null, phone: dialable(customer?.waId) },
+      // Pedido por teléfono: no hay cliente de WhatsApp, sino quien llamó
+      customer: customer
+        ? { name: customer.name ?? null, phone: dialable(customer.waId) }
+        : {
+            name: ride.contact?.name ?? null,
+            phone: ride.contact?.phone ? `+52${ride.contact.phone}` : null,
+          },
+      notes: ride.notes ?? null,
     };
   }
 

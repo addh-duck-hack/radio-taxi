@@ -15,7 +15,7 @@ import { chatRoutes } from './routes/chats.js';
 import { driverMeRoutes } from './routes/driverMe.js';
 import { attachRealtime } from './realtime/io.js';
 import { configureDispatcher } from './dispatch/dispatcher.js';
-import type { LandmarkFinder, RoutingProvider } from './routing/types.js';
+import type { Geocoder, LandmarkFinder, RoutingProvider } from './routing/types.js';
 import { settingsRoutes } from './routes/settings.js';
 import { whatsappWebhook, type WebhookOptions } from './whatsapp/webhook.js';
 
@@ -26,6 +26,8 @@ export interface AppExtras {
   routing?: RoutingProvider | null;
   /** Lugar de referencia al corregir una dirección desde el panel. */
   landmarks?: LandmarkFinder | null;
+  /** Buscar direcciones escritas en los pedidos por teléfono. */
+  geocoder?: Geocoder | null;
 }
 
 export async function buildApp(
@@ -60,6 +62,7 @@ export async function buildApp(
         prefix: '/rides',
         routing: extras.routing,
         landmarks: extras.landmarks,
+        geocoder: extras.geocoder,
       });
       await api.register(chatRoutes, { prefix: '/chats' });
       await api.register(settingsRoutes, { prefix: '/settings' });

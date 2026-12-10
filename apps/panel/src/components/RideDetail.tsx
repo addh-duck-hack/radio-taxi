@@ -59,7 +59,7 @@ export function RideDetail({ ride: r, onClose, edit, onEdit }: Props) {
   const searching = r.status === 'dispatching' && r.autoDispatch && !pending;
   const canOffer = OFFERABLE.includes(r.status) && !pending && !searching;
   const editable = PLACE_EDITABLE.includes(r.status);
-  const phone = dialable(r.customer?.waId);
+  const phone = r.contact ? `+52${r.contact.phone}` : dialable(r.customer?.waId);
   const methods = useQuery({
     queryKey: ['payment-methods'],
     queryFn: () => api<PaymentMethod[]>('/payment-methods'),
@@ -82,12 +82,13 @@ export function RideDetail({ ride: r, onClose, edit, onEdit }: Props) {
       </header>
 
       <section>
-        <strong>{r.customer?.name ?? 'Cliente sin nombre'}</strong>
+        <strong>{r.customer?.name ?? r.contact?.name ?? 'Cliente sin nombre'}</strong>
         {phone && (
           <div className="small">
             <a href={`tel:${phone}`}>{phone}</a>
           </div>
         )}
+        {r.notes && <p className="ride-notes small">📝 {r.notes}</p>}
         {r.customer?.needsHuman && (
           <p className="human-flag small">🙋 Pide hablar con una operadora</p>
         )}

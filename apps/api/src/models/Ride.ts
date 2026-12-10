@@ -45,6 +45,11 @@ const RideSchema = new Schema(
   {
     customer: { type: Schema.Types.ObjectId, ref: 'Customer' },
     channel: { type: String, enum: ['whatsapp', 'phone'], default: 'whatsapp' },
+    /** Pedidos por teléfono: quien llamó (no hay Customer de WhatsApp). Teléfono a 10 dígitos. */
+    contact: {
+      type: new Schema({ name: String, phone: String }, { _id: false }),
+      default: undefined,
+    },
     origin: { type: PlaceSchema, required: true },
     destination: PlaceSchema,
     distanceM: Number,
@@ -73,6 +78,7 @@ const RideSchema = new Schema(
   { timestamps: true },
 );
 RideSchema.index({ createdAt: -1 });
+RideSchema.index({ 'contact.phone': 1, createdAt: -1 });
 RideSchema.index({ driver: 1, createdAt: -1 });
 RideSchema.index({ 'offers.driver': 1, status: 1 });
 cleanJSON(RideSchema);
