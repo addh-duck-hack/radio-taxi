@@ -10,6 +10,7 @@ import { ChatsPage } from './pages/ChatsPage';
 import { UsersPage } from './pages/UsersPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { AccountPage } from './pages/AccountPage';
 import { useQuery } from '@tanstack/react-query';
 import type { ChatSummary } from '@radiotaxi/shared';
@@ -66,6 +67,7 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
           <NavLink to="/unidades">Unidades</NavLink>
           {isAdmin && <NavLink to="/bot">Bot de WhatsApp</NavLink>}
           {isAdmin && <NavLink to="/usuarios">Usuarios</NavLink>}
+          {isAdmin && <NavLink to="/configuracion">Configuración</NavLink>}
         </nav>
         <span className="spacer" />
         <NavLink to="/cuenta" className="muted account-link" title="Mi cuenta: cambiar contraseña">
@@ -86,6 +88,7 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
           <Route path="/unidades" element={<VehiclesPage />} />
           {isAdmin && <Route path="/bot/*" element={<BotPage />} />}
           {isAdmin && <Route path="/usuarios" element={<UsersPage />} />}
+          {isAdmin && <Route path="/configuracion" element={<SettingsPage />} />}
           <Route path="/cuenta" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/viajes" replace />} />
         </Routes>

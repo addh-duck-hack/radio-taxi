@@ -94,6 +94,7 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `PUT /auth/password` (su propia contraseña)                      | admin, operadora         |
 | `GET /chats`, `GET /chats/:customerId`                           | admin, operadora         |
 | `POST /chats/:customerId/messages` · `/take` · `/release`        | admin, operadora         |
+| `GET /settings` · `PUT /settings` (tarifas, despacho, zona)      | admin                    |
 | `GET /settings/dispatch` · `PUT /settings/dispatch`              | admin, operadora · admin |
 | `GET /settings/operator-hours` · `PUT` (horario de operadoras)   | admin, operadora · admin |
 | `GET /driver/me`, `POST /driver/me/availability`                 | conductor                |
