@@ -13,6 +13,7 @@
     "dev:panel": "npm run dev --workspace=@radiotaxi/panel",
     "dev:driver": "npm run dev --workspace=@radiotaxi/driver",
     "seed": "npm run seed --workspace=@radiotaxi/api",
+    "seed:demo": "npm run seed:demo --workspace=@radiotaxi/api",
     "test": "vitest run",
     "typecheck": "tsc -p packages/shared && tsc -p apps/api && tsc -p apps/panel && tsc -p apps/driver",
     "lint": "eslint .",

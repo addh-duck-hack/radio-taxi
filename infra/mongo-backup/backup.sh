@@ -7,6 +7,10 @@
 #   backup.sh restore <archivo> [base_destino]
 #                    -> restaura en base_destino (para revisar) o, sin ella, REEMPLAZA la base de
 #                       MONGODB_URI (borra cada colección antes de restaurarla)
+#   backup.sh import-config <archivo> <base_origen>
+#                    -> copia SOLO la configuración (tarifas, despacho, zona, formas de pago,
+#                       horario y textos del bot) de un respaldo de otra base, ej. del servidor
+#                       de pruebas a producción. No toca viajes, clientes, conductores ni usuarios
 #
 # Cada respaldo es un solo archivo comprimido (mongodump --archive --gzip) en /backups, se
 # borran los de más de BACKUP_KEEP_DAYS días y, si hay BACKUP_REMOTE, se copia fuera del
@@ -75,30 +79,48 @@ run_backup() {
   record true "$file" "$size" "$offsite" "$remote_err"
 }
 
+# Deja en $DB la base de MONGODB_URI y en $BASE la URI sin esa base en la ruta (mongorestore no
+# la quiere junto con --archive). Si no había authSource, se autentica contra esa misma base.
+# Se llama sin $(…) para que las variables lleguen a quien la usa.
+uri_without_db() {
+  DB=$(mongosh "$MONGODB_URI" --quiet --eval 'db.getName()') || return 1
+  BASE=$(echo "$MONGODB_URI" | sed -E 's#^(mongodb(\+srv)?://[^/?]+)/[^?]*#\1/#')
+  case "$BASE" in
+    *authSource=*) ;;
+    *\?*) BASE="${BASE}&authSource=${DB}" ;;
+    *) BASE="${BASE}?authSource=${DB}" ;;
+  esac
+}
+
+import_config() {
+  local file="${1:-}" from="${2:-}"
+  if [ -z "$file" ] || [ -z "$from" ] || [ ! -f "${BACKUP_DIR}/${file}" ]; then
+    echo "Uso: backup.sh import-config <archivo> <base_origen>  (ej. radiotaxi_dev)" >&2
+    return 2
+  fi
+  uri_without_db || return 1
+  log "Copiando la configuración de ${from} (${file}) a ${DB}…"
+  mongorestore --uri="$BASE" --gzip --drop --archive="${BACKUP_DIR}/${file}" \
+    --nsInclude="${from}.settings" --nsInclude="${from}.bottexts" \
+    --nsFrom="${from}.*" --nsTo="${DB}.*"
+}
+
 restore() {
-  local file="${1:-}" target="${2:-}" db base
+  local file="${1:-}" target="${2:-}"
   if [ -z "$file" ] || [ ! -f "${BACKUP_DIR}/${file}" ]; then
     echo "Uso: backup.sh restore <archivo> [base_destino]. Archivos:" >&2
     ls -1 "$BACKUP_DIR" | grep 'archive.gz$' >&2
     return 2
   fi
-  db=$(mongosh "$MONGODB_URI" --quiet --eval 'db.getName()') || return 1
-  # mongorestore no quiere la base en la URI junto con --archive: se quita de la ruta y, si no
-  # había authSource, se usa esa base para autenticar (igual que antes)
-  base=$(echo "$MONGODB_URI" | sed -E 's#^(mongodb(\+srv)?://[^/?]+)/[^?]*#\1/#')
-  case "$base" in
-    *authSource=*) ;;
-    *\?*) base="${base}&authSource=${db}" ;;
-    *) base="${base}?authSource=${db}" ;;
-  esac
+  uri_without_db || return 1
   if [ -n "$target" ]; then
-    log "Restaurando ${file} en la base ${target} (la de uso, ${db}, no se toca)…"
-    mongorestore --uri="$base" --gzip --archive="${BACKUP_DIR}/${file}" \
-      --nsInclude="${db}.*" --nsFrom="${db}.*" --nsTo="${target}.*"
+    log "Restaurando ${file} en la base ${target} (la de uso, ${DB}, no se toca)…"
+    mongorestore --uri="$BASE" --gzip --archive="${BACKUP_DIR}/${file}" \
+      --nsInclude="${DB}.*" --nsFrom="${DB}.*" --nsTo="${target}.*"
   else
-    log "REEMPLAZANDO la base ${db} con ${file}…"
-    mongorestore --uri="$base" --gzip --drop --archive="${BACKUP_DIR}/${file}" \
-      --nsInclude="${db}.*"
+    log "REEMPLAZANDO la base ${DB} con ${file}…"
+    mongorestore --uri="$BASE" --gzip --drop --archive="${BACKUP_DIR}/${file}" \
+      --nsInclude="${DB}.*"
   fi
 }
 
@@ -108,6 +130,10 @@ case "${1:-loop}" in
     ;;
   restore)
     restore "${2:-}" "${3:-}"
+    exit $?
+    ;;
+  import-config)
+    import_config "${2:-}" "${3:-}"
     exit $?
     ;;
   now)
@@ -131,7 +157,7 @@ case "${1:-loop}" in
     done
     ;;
   *)
-    echo "Uso: backup.sh [loop|now|list|restore <archivo> [base_destino]]" >&2
+    echo "Uso: backup.sh [loop|now|list|restore <archivo> [base_destino]|import-config <archivo> <base_origen>]" >&2
     exit 2
     ;;
 esac
