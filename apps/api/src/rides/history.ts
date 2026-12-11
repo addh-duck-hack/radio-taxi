@@ -115,7 +115,7 @@ export async function rideHistory(raw: unknown): Promise<RideHistoryPage> {
 }
 
 /** Celda CSV: entre comillas si hace falta, y sin fórmulas (Excel ejecuta "=…"). */
-function cell(v: string | number | null | undefined): string {
+export function cell(v: string | number | null | undefined): string {
   if (v === null || v === undefined) return '';
   let s = String(v);
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;

@@ -90,6 +90,7 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `PATCH /rides/:id/place` (corregir recogida o destino)           | admin, operadora         |
 | `POST /rides/phone`, `GET /rides/caller`, `POST /rides/geocode`  | admin, operadora         |
 | `GET /rides/history` · `/history.csv` · `/rides/:id/timeline`    | admin, operadora         |
+| `GET /reports/rides` · `/reports/drivers.csv`                    | admin                    |
 | `PUT /auth/password` (su propia contraseña)                      | admin, operadora         |
 | `GET /chats`, `GET /chats/:customerId`                           | admin, operadora         |
 | `POST /chats/:customerId/messages` · `/take` · `/release`        | admin, operadora         |

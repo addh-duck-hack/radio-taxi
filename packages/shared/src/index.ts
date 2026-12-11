@@ -11,3 +11,4 @@ export * from './chat.js';
 export * from './operatorHours.js';
 export * from './phoneOrder.js';
 export * from './history.js';
+export * from './reports.js';

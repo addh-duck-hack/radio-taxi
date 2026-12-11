@@ -1082,3 +1082,121 @@ table.hours input[type='time'] {
 .timeline li {
   margin-bottom: 4px;
 }
+
+/* Reportes (Fase 6, parte 2) */
+.reports .card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.reports table {
+  margin-top: 12px;
+}
+th.num,
+td.num {
+  text-align: right;
+}
+.loading-fade {
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.kpi.card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kpi strong {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.report-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+}
+.report-charts .card {
+  margin: 0;
+}
+.report-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bars {
+  --bar: #2f6fb0;
+  position: relative;
+  margin-top: 12px;
+}
+.bars-max {
+  position: absolute;
+  top: -2px;
+  left: 0;
+}
+.bars-plot {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 160px;
+  padding-top: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.bars-plot .bar {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  position: relative;
+  cursor: default;
+}
+.bars-plot .bar span {
+  width: 100%;
+  min-height: 0;
+  background: var(--bar);
+  border-radius: 4px 4px 0 0;
+}
+.bars-plot .bar:hover span {
+  filter: brightness(1.2);
+}
+.bars-plot .bar:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  pointer-events: none;
+}
+.bars-plot .bar:first-child:hover::after {
+  left: 0;
+  transform: none;
+}
+.bars-plot .bar:last-child:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.bars-ticks {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+}
+.bars-ticks span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: visible;
+  white-space: nowrap;
+}
