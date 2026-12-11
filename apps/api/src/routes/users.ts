@@ -1,6 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { UserCreateInput, UserPasswordInput, UserUpdateInput } from '@radiotaxi/shared';
-import { User } from '../models/index.js';
+import {
+  SESSION_CHANGED_EVENT,
+  UserCreateInput,
+  UserPasswordInput,
+  UserUpdateInput,
+} from '@radiotaxi/shared';
+import { User, userView } from '../models/index.js';
 import { hashSecret } from '../lib/password.js';
 import { HttpError } from '../plugins/errors.js';
 import { realtime } from '../realtime/emitter.js';
@@ -12,14 +17,12 @@ import { realtime } from '../realtime/emitter.js';
 export const userRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', app.requireRole('admin'));
 
-  app.get('/', async () =>
-    (await User.find().sort({ active: -1, name: 1 })).map((u) => u.toJSON()),
-  );
+  app.get('/', async () => (await User.find().sort({ active: -1, name: 1 })).map(userView));
 
   app.post('/', async (req, reply) => {
     const { password, ...data } = UserCreateInput.parse(req.body);
     const user = await User.create({ ...data, passwordHash: await hashSecret(password) });
-    return reply.code(201).send(user.toJSON());
+    return reply.code(201).send(userView(user));
   });
 
   app.patch<{ Params: { id: string } }>('/:id', async (req) => {
@@ -49,7 +52,10 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
     user.set(data);
     await user.save();
     if (data.active === false) realtime.disconnectUser(user.id);
-    return user.toJSON();
+    // Permisos o rol cambiados: su panel vuelve a leer la sesión y oculta o muestra módulos.
+    // La API ya los aplica en la siguiente petición (se leen de la base en cada una).
+    else if (data.modules || data.role) realtime.toUser(user.id, SESSION_CHANGED_EVENT, {});
+    return userView(user);
   });
 
   app.put<{ Params: { id: string } }>('/:id/password', async (req, reply) => {

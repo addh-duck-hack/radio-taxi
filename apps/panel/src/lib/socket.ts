@@ -4,10 +4,12 @@ import { io } from 'socket.io-client';
 import {
   OPERATOR_EVENTS,
   SOCKET_PATH,
+  SESSION_CHANGED_EVENT,
   SYSTEM_ALERTS_EVENT,
   type DriverLocationEvent,
 } from '@radiotaxi/shared';
 import { tokenStore } from './api';
+import { useAuth } from './auth';
 import type { Driver } from './types';
 
 /** Mientras siga caída la conexión, cada cuánto se fuerza un reintento. */
@@ -21,6 +23,7 @@ const RETRY_MS = 30_000;
  */
 export function useOperatorSocket() {
   const qc = useQueryClient();
+  const { refresh } = useAuth();
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
@@ -63,6 +66,10 @@ export function useOperatorSocket() {
       void qc.invalidateQueries({ queryKey: ['rides'] });
     });
     // Solo el admin consulta las alertas; para la operadora no hay query que refrescar
+    // El admin le cambió los módulos: el menú se ajusta sin recargar
+    socket.on(SESSION_CHANGED_EVENT, () => {
+      void refresh().catch(() => undefined);
+    });
     socket.on(SYSTEM_ALERTS_EVENT, () => {
       void qc.invalidateQueries({ queryKey: ['system'] });
     });
@@ -97,7 +104,7 @@ export function useOperatorSocket() {
       window.removeEventListener('online', reconnect);
       socket.close();
     };
-  }, [qc]);
+  }, [qc, refresh]);
 
   return { connected };
 }

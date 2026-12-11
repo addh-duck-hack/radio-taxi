@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { MODULE_INFO } from '@radiotaxi/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ErrorText } from '../components/ErrorText';
@@ -35,6 +36,16 @@ export function AccountPage() {
           {user?.email} · {user?.role === 'admin' ? 'Administrador' : 'Operadora'}
         </span>
       </p>
+      {user?.role === 'operator' &&
+        (user.modules.length ? (
+          <p className="small muted">
+            Puede usar: {user.modules.map((m) => MODULE_INFO[m].label).join(', ')}.
+          </p>
+        ) : (
+          <p className="human-flag">
+            Su usuario todavía no tiene módulos asignados. Pídale al administrador que le dé acceso.
+          </p>
+        ))}
       <form className="card stack" onSubmit={submit}>
         <h3>Cambiar contraseña</h3>
         <label>

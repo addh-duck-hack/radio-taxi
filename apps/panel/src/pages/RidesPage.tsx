@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { landmarkLabel, shortAddress, type RideStatus } from '@radiotaxi/shared';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { RIDE_STATUS_LABEL, minutes, money, time, useNow } from '../lib/format';
 import type { Driver, Ride } from '../lib/types';
 import { ErrorText } from '../components/ErrorText';
@@ -29,6 +30,7 @@ const CLOSED: RideStatus[] = ['completed', 'cancelled'];
  * la consulta cada 30 s es solo un respaldo.
  */
 export function RidesPage({ connected }: { connected: boolean }) {
+  const { can } = useAuth();
   const rides = useQuery({
     queryKey: ['rides'],
     queryFn: () => api<Ride[]>('/rides'),
@@ -98,9 +100,11 @@ export function RidesPage({ connected }: { connected: boolean }) {
             ⚙ Despacho
           </button>
         </div>
-        <button className="block phone-button" onClick={startPhoneOrder} disabled={creating}>
-          📞 Pedido por teléfono
-        </button>
+        {can('phoneOrders') && (
+          <button className="block phone-button" onClick={startPhoneOrder} disabled={creating}>
+            📞 Pedido por teléfono
+          </button>
+        )}
         {showSettings && <DispatchSettings />}
         <p className="small muted">
           {liveDrivers.length} unidades conectadas · {free} libres

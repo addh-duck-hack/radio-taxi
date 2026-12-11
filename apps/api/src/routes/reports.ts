@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { driverReportCsv, rideReport } from '../rides/reports.js';
 
-/** Reportes y KPIs (Fase 6, parte 2): solo el admin. */
+/** Reportes y KPIs (Fase 6, parte 2). */
 export const reportRoutes: FastifyPluginAsync = async (app) => {
-  app.addHook('preHandler', app.requireRole('admin'));
+  // Del admin; también de las operadoras a las que se les dé el módulo
+  app.addHook('preHandler', app.requireModule('reports'));
 
   app.get('/rides', async (req) => rideReport(req.query));
 

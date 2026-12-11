@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { USER_ROLES } from './roles.js';
+import { OPERATOR_MODULES } from './permissions.js';
 
 const phone = z
   .string()
@@ -28,6 +29,11 @@ export const UserCreateInput = z.object({
   email: z.string().trim().toLowerCase().email('Correo inválido'),
   password,
   role: z.enum(USER_ROLES),
+  /** Solo operadoras; sin esto tiene los de fábrica (DEFAULT_OPERATOR_MODULES). */
+  modules: z
+    .array(z.enum(OPERATOR_MODULES))
+    .transform((m) => OPERATOR_MODULES.filter((k) => m.includes(k)))
+    .optional(),
 });
 export type UserCreateInput = z.infer<typeof UserCreateInput>;
 

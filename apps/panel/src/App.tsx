@@ -14,7 +14,12 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
 import { AccountPage } from './pages/AccountPage';
 import { useQuery } from '@tanstack/react-query';
-import type { ChatSummary, SystemAlert } from '@radiotaxi/shared';
+import {
+  MODULE_INFO,
+  OPERATOR_MODULES,
+  type ChatSummary,
+  type SystemAlert,
+} from '@radiotaxi/shared';
 import { api } from './lib/api';
 import { useOperatorSocket } from './lib/socket';
 
@@ -35,10 +40,12 @@ export function App() {
 function Layout({ user, logout }: { user: { name: string; role: string }; logout: () => void }) {
   // Tiempo real en todo el panel: el aviso de "pide operadora" se ve desde cualquier pantalla
   const { connected } = useOperatorSocket();
+  const { can } = useAuth();
   const chats = useQuery({
     queryKey: ['chats'],
     queryFn: () => api<ChatSummary[]>('/chats'),
     refetchInterval: 60_000,
+    enabled: can('chats'),
   });
   const waiting = (chats.data ?? []).filter((c) => c.customer.needsHuman && !c.customer.humanBy);
   const isAdmin = user.role === 'admin';
@@ -55,26 +62,33 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
   // El centro de operación (cola + mapa) y los chats usan toda la pantalla
   const path = useLocation().pathname;
   const fullScreen = path.startsWith('/viajes') || path.startsWith('/chats');
+  // Inicio: Viajes, o el primer módulo que tenga la operadora
+  const home =
+    OPERATOR_MODULES.filter(can)
+      .map((m) => MODULE_INFO[m].path)
+      .find(Boolean) ?? '/cuenta';
 
   return (
     <div className="layout">
       <header className="topbar">
         <strong>RadioTaxi</strong>
         <nav>
-          <NavLink to="/viajes">Viajes</NavLink>
-          <NavLink to="/chats">
-            Chats
-            {waiting.length > 0 && (
-              <span className="nav-alert" title="Clientes que piden operadora">
-                {waiting.length}
-              </span>
-            )}
-          </NavLink>
-          <NavLink to="/historial">Historial</NavLink>
-          {isAdmin && <NavLink to="/reportes">Reportes</NavLink>}
-          <NavLink to="/turnos">Turnos</NavLink>
-          <NavLink to="/conductores">Conductores</NavLink>
-          <NavLink to="/unidades">Unidades</NavLink>
+          {can('rides') && <NavLink to="/viajes">Viajes</NavLink>}
+          {can('chats') && (
+            <NavLink to="/chats">
+              Chats
+              {waiting.length > 0 && (
+                <span className="nav-alert" title="Clientes que piden operadora">
+                  {waiting.length}
+                </span>
+              )}
+            </NavLink>
+          )}
+          {can('history') && <NavLink to="/historial">Historial</NavLink>}
+          {can('reports') && <NavLink to="/reportes">Reportes</NavLink>}
+          {can('shifts') && <NavLink to="/turnos">Turnos</NavLink>}
+          {can('drivers') && <NavLink to="/conductores">Conductores</NavLink>}
+          {can('vehicles') && <NavLink to="/unidades">Unidades</NavLink>}
           {isAdmin && <NavLink to="/bot">Bot de WhatsApp</NavLink>}
           {isAdmin && <NavLink to="/usuarios">Usuarios</NavLink>}
           {isAdmin && <NavLink to="/configuracion">Configuración</NavLink>}
@@ -102,19 +116,19 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
       </header>
       <main className={fullScreen ? 'full' : undefined}>
         <Routes>
-          <Route path="/viajes" element={<RidesPage connected={connected} />} />
-          <Route path="/chats/:customerId?" element={<ChatsPage />} />
-          <Route path="/historial" element={<HistoryPage />} />
-          {isAdmin && <Route path="/reportes" element={<ReportsPage />} />}
-          <Route path="/turnos" element={<ShiftsPage />} />
-          <Route path="/conductores" element={<DriversPage />} />
-          <Route path="/unidades" element={<VehiclesPage />} />
+          {can('rides') && <Route path="/viajes" element={<RidesPage connected={connected} />} />}
+          {can('chats') && <Route path="/chats/:customerId?" element={<ChatsPage />} />}
+          {can('history') && <Route path="/historial" element={<HistoryPage />} />}
+          {can('reports') && <Route path="/reportes" element={<ReportsPage />} />}
+          {can('shifts') && <Route path="/turnos" element={<ShiftsPage />} />}
+          {can('drivers') && <Route path="/conductores" element={<DriversPage />} />}
+          {can('vehicles') && <Route path="/unidades" element={<VehiclesPage />} />}
           {isAdmin && <Route path="/bot/*" element={<BotPage />} />}
           {isAdmin && <Route path="/usuarios" element={<UsersPage />} />}
           {isAdmin && <Route path="/configuracion" element={<SettingsPage />} />}
           {isAdmin && <Route path="/estado" element={<SystemPage />} />}
           <Route path="/cuenta" element={<AccountPage />} />
-          <Route path="*" element={<Navigate to="/viajes" replace />} />
+          <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </main>
     </div>

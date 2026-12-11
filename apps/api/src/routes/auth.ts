@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { DriverLoginInput, LoginInput, OwnPasswordInput } from '@radiotaxi/shared';
-import { Driver, User } from '../models/index.js';
+import { Driver, User, userView } from '../models/index.js';
 import { hashSecret, verifySecret } from '../lib/password.js';
 import { HttpError } from '../plugins/errors.js';
 
@@ -17,7 +17,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
     app.failures.succeed(account);
     const token = app.jwt.sign({ sub: user.id, role: user.role });
-    return { token, user: user.toJSON() };
+    return { token, user: userView(user) };
   });
 
   app.post('/driver-login', async (req) => {
@@ -40,9 +40,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/me', { preHandler: app.requireRole('admin', 'operator', 'driver') }, async (req) => {
     const { sub, role } = req.user;
-    const doc = role === 'driver' ? await Driver.findById(sub) : await User.findById(sub);
-    if (!doc) throw new HttpError(404, 'Usuario no encontrado');
-    return { role, profile: doc.toJSON() };
+    if (role === 'driver') {
+      const driver = await Driver.findById(sub);
+      if (!driver) throw new HttpError(404, 'Usuario no encontrado');
+      return { role, profile: driver.toJSON() };
+    }
+    const user = await User.findById(sub);
+    if (!user) throw new HttpError(404, 'Usuario no encontrado');
+    return { role, profile: userView(user) };
   });
 
   /** Cada usuario del panel cambia su propia contraseña escribiendo la actual. */

@@ -15,3 +15,4 @@ export * from './reports.js';
 export * from './fare.js';
 export * from './settings.js';
 export * from './system.js';
+export * from './permissions.js';

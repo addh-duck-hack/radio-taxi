@@ -17,6 +17,10 @@ export const realtime = {
   toOperators(event: string, data: unknown) {
     io?.to('operators').emit(event, data);
   },
+  /** A un usuario del panel en todas sus pestañas (room `user:{id}`). */
+  toUser(userId: string, event: string, data: unknown) {
+    io?.to(`user:${userId}`).emit(event, data);
+  },
   /** Cierra el tiempo real de un usuario del panel (ej. al desactivarlo). */
   disconnectUser(userId: string) {
     io?.in(`user:${userId}`).disconnectSockets(true);

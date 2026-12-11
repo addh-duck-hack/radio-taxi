@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
-import type { UserRole } from '@radiotaxi/shared';
+import { Fragment, useState, type FormEvent } from 'react';
+import {
+  MODULE_INFO,
+  OPERATOR_MODULES,
+  type OperatorModule,
+  type UserRole,
+} from '@radiotaxi/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { User } from '../lib/types';
@@ -30,6 +35,7 @@ export function UsersPage() {
 
   const [editing, setEditing] = useState<string | null>(null);
   const [resetting, setResetting] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<string | null>(null);
 
   function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -41,8 +47,9 @@ export function UsersPage() {
     <section>
       <h2>Usuarios del panel</h2>
       <p className="muted">
-        Las operadoras atienden viajes, chats, turnos, conductores y unidades. El administrador
-        además configura el bot, el despacho y los usuarios.
+        A cada operadora se le eligen los módulos que puede usar (<em>Permisos</em>); las nuevas
+        empiezan con todos menos Reportes. El administrador tiene todo y además configura el bot, el
+        despacho, los usuarios y ve el estado del sistema.
       </p>
       <form className="card inline" onSubmit={onCreate}>
         <input name="name" placeholder="Nombre" required maxLength={80} />
@@ -69,6 +76,7 @@ export function UsersPage() {
             <th>Nombre</th>
             <th>Correo</th>
             <th>Rol</th>
+            <th>Módulos</th>
             <th>Activo</th>
             <th />
           </tr>
@@ -91,47 +99,75 @@ export function UsersPage() {
               );
             }
             return (
-              <tr key={u.id} className={u.active ? '' : 'inactive'}>
-                <td>
-                  {u.name}
-                  {self && <span className="muted small"> (usted)</span>}
-                </td>
-                <td>{u.email}</td>
-                <td>{ROLE_LABEL[u.role]}</td>
-                <td>{u.active ? 'Sí' : 'No'}</td>
-                <td className="actions">
-                  <button className="link" onClick={() => setEditing(u.id)}>
-                    Editar
-                  </button>
-                  {!self && (
-                    <>
+              <Fragment key={u.id}>
+                <tr className={u.active ? '' : 'inactive'}>
+                  <td>
+                    {u.name}
+                    {self && <span className="muted small"> (usted)</span>}
+                  </td>
+                  <td>{u.email}</td>
+                  <td>{ROLE_LABEL[u.role]}</td>
+                  <td className="small">{modulesSummary(u)}</td>
+                  <td>{u.active ? 'Sí' : 'No'}</td>
+                  <td className="actions">
+                    <button className="link" onClick={() => setEditing(u.id)}>
+                      Editar
+                    </button>
+                    {u.role === 'operator' && (
                       <button
                         className="link"
-                        onClick={() => setResetting(resetting === u.id ? null : u.id)}
+                        onClick={() => setPermissions(permissions === u.id ? null : u.id)}
                       >
-                        Cambiar contraseña
+                        Permisos
                       </button>
-                      <button
-                        className="link"
-                        disabled={update.isPending}
-                        onClick={() => {
-                          if (
-                            !u.active ||
-                            window.confirm(`¿Desactivar a ${u.name}? Su sesión se cerrará.`)
-                          ) {
-                            update.mutate({ id: u.id, active: !u.active });
-                          }
-                        }}
-                      >
-                        {u.active ? 'Desactivar' : 'Activar'}
-                      </button>
-                    </>
-                  )}
-                  {resetting === u.id && (
-                    <ResetPassword user={u} onDone={() => setResetting(null)} />
-                  )}
-                </td>
-              </tr>
+                    )}
+                    {!self && (
+                      <>
+                        <button
+                          className="link"
+                          onClick={() => setResetting(resetting === u.id ? null : u.id)}
+                        >
+                          Cambiar contraseña
+                        </button>
+                        <button
+                          className="link"
+                          disabled={update.isPending}
+                          onClick={() => {
+                            if (
+                              !u.active ||
+                              window.confirm(`¿Desactivar a ${u.name}? Su sesión se cerrará.`)
+                            ) {
+                              update.mutate({ id: u.id, active: !u.active });
+                            }
+                          }}
+                        >
+                          {u.active ? 'Desactivar' : 'Activar'}
+                        </button>
+                      </>
+                    )}
+                    {resetting === u.id && (
+                      <ResetPassword user={u} onDone={() => setResetting(null)} />
+                    )}
+                  </td>
+                </tr>
+                {permissions === u.id && u.role === 'operator' && (
+                  <tr className="permissions-row">
+                    <td colSpan={6}>
+                      <ModulesEditor
+                        user={u}
+                        busy={update.isPending}
+                        onCancel={() => setPermissions(null)}
+                        onSave={(modules) =>
+                          update.mutate(
+                            { id: u.id, modules },
+                            { onSuccess: () => setPermissions(null) },
+                          )
+                        }
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>
@@ -178,6 +214,7 @@ function EditRow({
           <option value="admin">Administrador</option>
         </select>
       </td>
+      <td className="small">{modulesSummary(user)}</td>
       <td>{user.active ? 'Sí' : 'No'}</td>
       <td className="actions">
         <button
@@ -192,6 +229,85 @@ function EditRow({
         </button>
       </td>
     </tr>
+  );
+}
+
+function modulesSummary(u: User) {
+  if (u.role === 'admin') return <span className="muted">Todos</span>;
+  if (u.modules.length === 0) return <span className="human-flag">Ninguno</span>;
+  if (u.modules.length === OPERATOR_MODULES.length) return 'Todos';
+  return u.modules.map((m) => MODULE_INFO[m].label).join(', ');
+}
+
+/** Qué módulos puede usar una operadora. Aplica de inmediato, aunque tenga el panel abierto. */
+function ModulesEditor({
+  user,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  user: User;
+  busy: boolean;
+  onSave: (modules: OperatorModule[]) => void;
+  onCancel: () => void;
+}) {
+  const [modules, setModules] = useState<OperatorModule[]>(user.modules);
+  const toggle = (m: OperatorModule, on: boolean) => {
+    let next = on ? [...modules, m] : modules.filter((x) => x !== m);
+    // El pedido por teléfono se captura dentro de Viajes: sin Viajes no tiene dónde usarse
+    if (m === 'rides' && !on) next = next.filter((x) => x !== 'phoneOrders');
+    setModules(OPERATOR_MODULES.filter((k) => next.includes(k)));
+  };
+  const changed = modules.join() !== user.modules.join();
+  return (
+    <div className="modules-editor">
+      <strong>Módulos de {user.name}</strong>
+      <div className="modules-grid">
+        {OPERATOR_MODULES.map((m) => {
+          const needsRides = m === 'phoneOrders' && !modules.includes('rides');
+          return (
+            <label key={m} className={`checkbox${needsRides ? ' muted' : ''}`}>
+              <input
+                type="checkbox"
+                checked={modules.includes(m)}
+                disabled={needsRides}
+                onChange={(e) => toggle(m, e.target.checked)}
+              />
+              <span>
+                {MODULE_INFO[m].label}
+                <span className="small muted">
+                  {' '}
+                  — {needsRides ? 'requiere Viajes' : MODULE_INFO[m].description}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {modules.length === 0 && (
+        <p className="small human-flag">
+          Sin módulos solo podrá entrar a <em>Mi cuenta</em>.
+        </p>
+      )}
+      <div className="modules-actions">
+        <button type="button" className="link" onClick={() => setModules([...OPERATOR_MODULES])}>
+          Marcar todos
+        </button>
+        <button type="button" className="link" onClick={() => setModules([])}>
+          Quitar todos
+        </button>
+        <span className="spacer" />
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancelar
+        </button>
+        <button type="button" disabled={busy || !changed} onClick={() => onSave(modules)}>
+          Guardar permisos
+        </button>
+      </div>
+      <p className="small muted">
+        Usuarios, Configuración, Bot de WhatsApp y Estado son solo del administrador.
+      </p>
+    </div>
   );
 }
 

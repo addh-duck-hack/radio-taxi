@@ -5,7 +5,7 @@ import { HttpError } from '../plugins/errors.js';
 
 /** Asignación unidad ↔ conductor por turno. */
 export const shiftRoutes: FastifyPluginAsync = async (app) => {
-  app.addHook('preHandler', app.requireRole('admin', 'operator'));
+  app.addHook('preHandler', app.requireModule('shifts'));
 
   app.get('/', async () => {
     const shifts = await Shift.find({ open: true }).populate('driver').populate('vehicle');

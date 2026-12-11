@@ -4,7 +4,8 @@ import { Vehicle } from '../models/index.js';
 import { HttpError } from '../plugins/errors.js';
 
 export const vehicleRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/', { preHandler: app.requireRole('admin', 'operator') }, async () =>
+  // La lista la usan Turnos y Unidades
+  app.get('/', { preHandler: app.requireModule('shifts', 'vehicles') }, async () =>
     (await Vehicle.find().sort({ unitNumber: 1 })).map((v) => v.toJSON()),
   );
 

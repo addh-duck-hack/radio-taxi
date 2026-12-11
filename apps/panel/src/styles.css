@@ -1308,3 +1308,33 @@ td.num {
   border-color: #e8a200;
   background: #fff6e0;
 }
+
+/* Permisos por módulo */
+.permissions-row td {
+  background: #faf7ee;
+}
+.modules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 6px 16px;
+}
+.modules-grid label.checkbox {
+  margin: 0;
+  align-items: flex-start;
+}
+.modules-grid label.checkbox input {
+  margin-top: 3px;
+}
+.modules-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.modules-editor p {
+  margin: 0;
+}

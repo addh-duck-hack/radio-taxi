@@ -4,7 +4,7 @@ import { getThread, listChats, releaseChat, sendOperatorMessage, takeChat } from
 
 /** Chat de WhatsApp del panel: lista, conversación, contestar, atender y devolver al bot. */
 export const chatRoutes: FastifyPluginAsync = async (app) => {
-  app.addHook('preHandler', app.requireRole('admin', 'operator'));
+  app.addHook('preHandler', app.requireModule('chats'));
 
   app.get('/', async () => listChats());
 

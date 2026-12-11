@@ -1,4 +1,4 @@
-import type { DriverStatus, RideStatus, UserRole } from '@radiotaxi/shared';
+import type { DriverStatus, OperatorModule, RideStatus, UserRole } from '@radiotaxi/shared';
 
 export interface User {
   id: string;
@@ -6,6 +6,8 @@ export interface User {
   email: string;
   role: UserRole;
   active: boolean;
+  /** Módulos efectivos (el admin los trae todos). */
+  modules: OperatorModule[];
 }
 
 export interface Vehicle {
