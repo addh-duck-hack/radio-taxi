@@ -9,7 +9,10 @@ RUN apt-get update \
   && mkdir -p /backups \
   && chown mongodb:mongodb /backups
 
-COPY --chmod=755 backup.sh /usr/local/bin/backup.sh
+# COPY + chmod (y no COPY --chmod): --chmod solo existe con BuildKit, y el servidor usa el
+# builder clásico de Docker
+COPY backup.sh /usr/local/bin/backup.sh
+RUN chmod 755 /usr/local/bin/backup.sh
 
 USER mongodb
 VOLUME /backups
