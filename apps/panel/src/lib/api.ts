@@ -41,3 +41,23 @@ export async function api<T>(
   }
   return data as T;
 }
+
+/** Descarga un archivo de /api/v1 (con el token) y lo guarda con el nombre que da el servidor. */
+export async function download(path: string, fallbackName: string) {
+  const token = tokenStore.get();
+  const res = await fetch(`/api/v1${path}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error ?? 'No se pudo descargar');
+  }
+  const name =
+    /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}

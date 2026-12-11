@@ -1031,3 +1031,54 @@ table.hours input[type='time'] {
   flex-direction: column;
   gap: 4px;
 }
+
+/* ── Historial ───────────────────────────────────────────────────── */
+.history.with-detail {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 16px;
+  align-items: start;
+}
+.history .ride-detail {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 100px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.history-filters {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.history-filters label {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 2px;
+}
+.history-table tr.clickable {
+  cursor: pointer;
+}
+.history-table tr.clickable:hover td {
+  background: #faf7ee;
+}
+.history-table tr.selected td {
+  background: #fff3cd;
+}
+.mono {
+  font-family: ui-monospace, monospace;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.timeline {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+.timeline li {
+  margin-bottom: 4px;
+}

@@ -8,6 +8,7 @@ import { BotPage } from './pages/BotPage';
 import { RidesPage } from './pages/RidesPage';
 import { ChatsPage } from './pages/ChatsPage';
 import { UsersPage } from './pages/UsersPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { AccountPage } from './pages/AccountPage';
 import { useQuery } from '@tanstack/react-query';
 import type { ChatSummary } from '@radiotaxi/shared';
@@ -57,6 +58,7 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
               </span>
             )}
           </NavLink>
+          <NavLink to="/historial">Historial</NavLink>
           <NavLink to="/turnos">Turnos</NavLink>
           <NavLink to="/conductores">Conductores</NavLink>
           <NavLink to="/unidades">Unidades</NavLink>
@@ -75,6 +77,7 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
         <Routes>
           <Route path="/viajes" element={<RidesPage connected={connected} />} />
           <Route path="/chats/:customerId?" element={<ChatsPage />} />
+          <Route path="/historial" element={<HistoryPage />} />
           <Route path="/turnos" element={<ShiftsPage />} />
           <Route path="/conductores" element={<DriversPage />} />
           <Route path="/unidades" element={<VehiclesPage />} />

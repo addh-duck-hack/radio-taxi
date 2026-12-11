@@ -1,18 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { DriverStatus, RideStatus } from '@radiotaxi/shared';
+import type { DriverStatus } from '@radiotaxi/shared';
 
-export const RIDE_STATUS_LABEL: Record<RideStatus, string> = {
-  draft: 'Borrador',
-  pending_review: 'Por revisar',
-  dispatching: 'Buscando unidad',
-  no_driver: 'Sin unidad',
-  assigned: 'Asignado',
-  driver_arriving: 'En camino',
-  arrived: 'Llegó',
-  in_progress: 'En viaje',
-  completed: 'Terminado',
-  cancelled: 'Cancelado',
-};
+export { RIDE_STATUS_LABEL } from '@radiotaxi/shared';
 
 export const DRIVER_STATUS_LABEL: Record<DriverStatus, string> = {
   offline: 'No disponible',

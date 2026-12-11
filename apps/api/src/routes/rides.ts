@@ -11,6 +11,7 @@ import { HttpError } from '../plugins/errors.js';
 import { cancelRide, offerRide, reassignRide } from '../rides/lifecycle.js';
 import { rankDrivers, startDispatch } from '../dispatch/dispatcher.js';
 import { editRidePlace } from '../rides/editPlace.js';
+import { rideHistory, rideHistoryCsv, rideTimeline } from '../rides/history.js';
 import {
   callerHistory,
   createPhoneRide,
@@ -50,6 +51,21 @@ export const rideRoutes: FastifyPluginAsync<PhoneOrderDeps> = async (app, opts) 
       .populate('offers.driver', 'name');
     return rides.map((r) => r.toJSON());
   });
+
+  /** Historial (Fase 6): viajes de un rango de días con filtros, paginado. */
+  app.get('/history', async (req) => rideHistory(req.query));
+
+  /** El mismo historial completo en CSV para Excel. */
+  app.get('/history.csv', async (req, reply) => {
+    const csv = await rideHistoryCsv(req.query);
+    return reply
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${csv.filename}"`)
+      .send(csv.body);
+  });
+
+  /** Quién hizo qué y cuándo en un viaje (ofertas, cambios de estado, correcciones). */
+  app.get<{ Params: { id: string } }>('/:id/timeline', async (req) => rideTimeline(req.params.id));
 
   /** Pedido por teléfono capturado por la operadora. */
   app.post('/phone', async (req, reply) => {
