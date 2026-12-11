@@ -46,7 +46,7 @@ export const rideRoutes: FastifyPluginAsync<PhoneOrderDeps> = async (app, opts) 
       .limit(200)
       .populate('customer', 'name waId needsHuman')
       .populate('driver', 'name phone')
-      .populate('vehicle', 'unitNumber plate')
+      .populate('vehicle', 'unitNumber plate model color')
       .populate('offers.driver', 'name');
     return rides.map((r) => r.toJSON());
   });

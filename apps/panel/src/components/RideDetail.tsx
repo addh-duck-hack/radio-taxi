@@ -150,7 +150,12 @@ export function RideDetail({ ride: r, onClose, edit, onEdit }: Props) {
             {r.driver.name}
             {r.vehicle && ` · #${r.vehicle.unitNumber}`}
           </strong>
-          {r.vehicle && <span className="small muted"> {r.vehicle.plate}</span>}
+          {r.vehicle && (
+            <div className="small">
+              {r.vehicle.model} {r.vehicle.color.toLowerCase()}{' '}
+              <span className="muted">· Placas {r.vehicle.plate}</span>
+            </div>
+          )}
           <div className="small">
             <a href={`tel:${r.driver.phone}`}>{r.driver.phone}</a>
             {accepted?.etaS !== undefined && r.status === 'assigned' && (

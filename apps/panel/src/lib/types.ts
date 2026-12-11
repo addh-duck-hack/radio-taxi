@@ -65,7 +65,7 @@ export interface Ride {
   contact?: { name: string; phone: string };
   notes?: string;
   driver?: { id: string; name: string; phone: string };
-  vehicle?: { id: string; unitNumber: string; plate: string };
+  vehicle?: { id: string; unitNumber: string; plate: string; model: string; color: string };
   offers: {
     driver: { id: string; name: string } | null;
     sentAt: string;
