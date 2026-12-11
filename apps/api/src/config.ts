@@ -28,6 +28,11 @@ const Env = z.object({
   WA_APP_SECRET: optionalString,
   WA_VERIFY_TOKEN: optionalString,
   WA_GRAPH_VERSION: z.string().default('v25.0'),
+
+  // Fase 6 (parte 4)
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  /** Webhook de Slack, Discord o Google Chat donde llegan las alertas del sistema. */
+  ALERT_WEBHOOK_URL: optionalUrl,
 });
 
 export type Config = z.infer<typeof Env>;

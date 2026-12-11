@@ -3,6 +3,10 @@ import cors from '@fastify/cors';
 import type { Config } from './config.js';
 import authPlugin from './plugins/auth.js';
 import errorsPlugin from './plugins/errors.js';
+import rateLimitPlugin, { type RateLimits } from './plugins/rateLimit.js';
+import { systemRoutes } from './routes/system.js';
+import { loggerOptions, requestId } from './lib/logging.js';
+import mongoose from 'mongoose';
 import { authRoutes } from './routes/auth.js';
 import { userRoutes } from './routes/users.js';
 import { driverRoutes } from './routes/drivers.js';
@@ -29,21 +33,38 @@ export interface AppExtras {
   landmarks?: LandmarkFinder | null;
   /** Buscar direcciones escritas en los pedidos por teléfono. */
   geocoder?: Geocoder | null;
+  /** Ajustes del límite de peticiones (las pruebas lo bajan para probarlo). */
+  rateLimits?: Partial<RateLimits>;
 }
 
 export async function buildApp(
   config: Pick<Config, 'JWT_SECRET' | 'PANEL_ORIGIN'>,
-  logger = true,
+  /** true = logs de producción con nivel info; un string es el nivel (LOG_LEVEL). */
+  logger: boolean | string = true,
   extras: AppExtras = {},
 ) {
-  // Detrás de Nginx Proxy Manager: confiar en X-Forwarded-* para IP y protocolo reales
-  const app = Fastify({ logger, trustProxy: true });
+  const app = Fastify({
+    logger: logger === false ? false : loggerOptions(logger === true ? 'info' : logger),
+    // Detrás de Nginx Proxy Manager (y del nginx del panel), todos en redes privadas de Docker.
+    // Solo se confía en esos saltos: la IP del cliente es la última pública de X-Forwarded-For,
+    // así nadie evade el límite de peticiones inventándose ese encabezado.
+    trustProxy: ['loopback', 'linklocal', 'uniquelocal'],
+    genReqId: requestId,
+  });
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-request-id', req.id);
+  });
 
   await app.register(cors, { origin: config.PANEL_ORIGIN });
   await app.register(errorsPlugin);
+  await app.register(rateLimitPlugin, { limits: extras.rateLimits });
   await app.register(authPlugin, { secret: config.JWT_SECRET });
 
-  app.get('/health', async () => ({ ok: true }));
+  // Lo consulta Docker cada 15 s: fuera del log salvo errores. 503 si se cayó MongoDB.
+  app.get('/health', { logLevel: 'warn' }, async (_req, reply) => {
+    const mongo = mongoose.connection.readyState === mongoose.ConnectionStates.connected;
+    return reply.code(mongo ? 200 : 503).send({ ok: mongo, mongo });
+  });
 
   // Fuera de /api/v1: lo llama Meta directo en taxi-api.duck-hack.cloud
   if (extras.whatsapp) {
@@ -67,6 +88,7 @@ export async function buildApp(
       });
       await api.register(chatRoutes, { prefix: '/chats' });
       await api.register(reportRoutes, { prefix: '/reports' });
+      await api.register(systemRoutes, { prefix: '/system' });
       await api.register(settingsRoutes, { prefix: '/settings' });
       await api.register(driverMeRoutes, { prefix: '/driver/me' });
     },

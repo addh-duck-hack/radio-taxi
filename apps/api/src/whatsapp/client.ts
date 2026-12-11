@@ -4,6 +4,7 @@ import type { WhatsAppConfig } from '../config.js';
 import { WaMessage } from '../models/index.js';
 import { realtime } from '../realtime/emitter.js';
 import { toSendableNumber } from './phone.js';
+import { alerts } from '../system/alerts.js';
 
 /** Mensajes que manda el sistema. Límites de Meta: ≤ 3 botones (título ≤ 20), ≤ 10 filas de lista. */
 export type OutgoingMessage =
@@ -125,6 +126,32 @@ export class WhatsAppApiError extends Error {
   ) {
     super(`WhatsApp API ${status}: ${JSON.stringify(body)}`);
   }
+
+  /** Token vencido o revocado (código 190) o sin permisos: nada va a salir hasta corregirlo. */
+  get isAuth() {
+    const code = (this.body as { error?: { code?: number } } | null)?.error?.code;
+    return this.status === 401 || code === 190 || code === 10 || code === 200;
+  }
+}
+
+/** Avisa al admin cuando WhatsApp deja de aceptar los envíos. */
+function reportSendFailure(err: unknown) {
+  if (err instanceof WhatsAppApiError && err.isAuth) {
+    alerts.raise('wa.auth', {
+      level: 'critical',
+      title: 'WhatsApp rechazó el token: el bot no puede contestar',
+      detail:
+        'Genere un token permanente nuevo (System User en Meta Business) y póngalo en WA_ACCESS_TOKEN.',
+    });
+    return;
+  }
+  alerts.raise('wa.send', {
+    level: 'critical',
+    title: 'No se pudieron enviar mensajes de WhatsApp',
+    detail: err instanceof Error ? err.message.slice(0, 300) : String(err),
+    threshold: 3,
+    windowMs: 15 * 60_000,
+  });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -143,7 +170,14 @@ export class WhatsAppClient implements MessageSender {
 
   async send(to: string, msg: OutgoingMessage, ctx: SendContext = {}) {
     const payload = toGraphPayload(to, msg);
-    const data = (await this.post(payload)) as { messages?: { id: string }[] };
+    let data: { messages?: { id: string }[] };
+    try {
+      data = (await this.post(payload)) as typeof data;
+    } catch (err) {
+      reportSendFailure(err);
+      throw err;
+    }
+    alerts.resolve('wa.auth');
     const id = data.messages?.[0]?.id;
     if (id) {
       await WaMessage.create({

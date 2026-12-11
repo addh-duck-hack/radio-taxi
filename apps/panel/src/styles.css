@@ -1271,3 +1271,40 @@ td.num {
   margin: 0;
   margin-right: auto;
 }
+
+/* Estado del sistema (Fase 6, parte 4) */
+.topbar a .nav-alert.warning {
+  background: #e8a200;
+  color: var(--text);
+}
+.system .card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.system .card p {
+  margin: 0;
+}
+.alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.alert {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border-left: 4px solid;
+}
+.alert.critical {
+  border-color: #d93025;
+  background: #fdecea;
+}
+.alert.warning {
+  border-color: #e8a200;
+  background: #fff6e0;
+}

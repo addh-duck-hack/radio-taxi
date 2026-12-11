@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
-import { OPERATOR_EVENTS, SOCKET_PATH, type DriverLocationEvent } from '@radiotaxi/shared';
+import {
+  OPERATOR_EVENTS,
+  SOCKET_PATH,
+  SYSTEM_ALERTS_EVENT,
+  type DriverLocationEvent,
+} from '@radiotaxi/shared';
 import { tokenStore } from './api';
 import type { Driver } from './types';
 
@@ -56,6 +61,10 @@ export function useOperatorSocket() {
       void qc.invalidateQueries({ queryKey: ['chat', e.customerId] });
       // La tarjeta del viaje muestra si el cliente pide operadora
       void qc.invalidateQueries({ queryKey: ['rides'] });
+    });
+    // Solo el admin consulta las alertas; para la operadora no hay query que refrescar
+    socket.on(SYSTEM_ALERTS_EVENT, () => {
+      void qc.invalidateQueries({ queryKey: ['system'] });
     });
     socket.on(OPERATOR_EVENTS.driverStatus, () => {
       void qc.invalidateQueries({ queryKey: ['drivers'] });

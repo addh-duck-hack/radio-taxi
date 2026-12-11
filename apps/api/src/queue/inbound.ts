@@ -4,6 +4,7 @@ import { handleIncomingMessage, type BotDeps } from '../bot/engine.js';
 import { WaMessage } from '../models/index.js';
 import { chatChanged } from '../whatsapp/client.js';
 import type { IncomingMessage, StatusUpdate } from '../whatsapp/payload.js';
+import { alerts } from '../system/alerts.js';
 
 /** Lo que el webhook deja en la cola para procesarlo fuera de la petición de Meta. */
 export type InboundJob =
@@ -20,7 +21,20 @@ export async function processInbound(job: InboundJob, deps: BotDeps) {
     { deliveryStatus: status, ...(errors ? { 'payload.errors': errors } : {}) },
   );
   if (updated?.customer) chatChanged(updated.customer);
-  if (status === 'failed') deps.log?.warn({ id, errors }, 'WhatsApp no pudo entregar un mensaje');
+  if (status === 'failed') {
+    deps.log?.warn({ id, errors }, 'WhatsApp no pudo entregar un mensaje');
+    // Uno suelto es normal (cliente sin WhatsApp, fuera de la ventana de 24 h); varios no
+    const first = (errors as { code?: number; title?: string }[] | undefined)?.[0];
+    alerts.raise('wa.delivery', {
+      level: 'warning',
+      title: 'WhatsApp no está entregando mensajes a los clientes',
+      detail: first
+        ? `Último error de Meta: ${first.code ?? ''} ${first.title ?? ''}`.trim()
+        : null,
+      threshold: 5,
+      windowMs: 30 * 60_000,
+    });
+  }
 }
 
 const QUEUE = 'radiotaxi-wa-inbound';
@@ -35,9 +49,17 @@ export function createInboundQueue(redis: Redis, deps: BotDeps) {
     connection: redis.duplicate(),
     concurrency: 1,
   });
-  worker.on('failed', (job, err) =>
-    deps.log?.error({ err, jobId: job?.id }, 'falló un job de WhatsApp'),
-  );
+  worker.on('failed', (job, err) => {
+    deps.log?.error({ err, jobId: job?.id }, 'falló un job de WhatsApp');
+    // Solo cuando ya no le quedan reintentos: ese mensaje del cliente se quedó sin respuesta
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+      alerts.raise('wa.inbound', {
+        level: 'critical',
+        title: 'Un mensaje de WhatsApp no se pudo procesar',
+        detail: `${err.message} (job ${job.id ?? '?'}). El cliente puede estar esperando respuesta: revise Chats.`,
+      });
+    }
+  });
 
   const enqueue: Enqueue = async (jobs) => {
     await queue.addBulk(

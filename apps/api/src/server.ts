@@ -9,6 +9,8 @@ import { GoogleGeocoder, GooglePlaces, GoogleRouting } from './routing/google.js
 import { WhatsAppClient } from './whatsapp/client.js';
 import { expireOffers } from './rides/lifecycle.js';
 import { configureNotifier } from './notify/customer.js';
+import { alerts, configureAlerts, webhookNotifier } from './system/alerts.js';
+import { checkBackups, configureStatus } from './system/status.js';
 
 const config = loadConfig();
 await mongoose.connect(config.MONGODB_URI);
@@ -51,7 +53,41 @@ extras.landmarks =
 extras.geocoder =
   deps?.geocoder ??
   (config.GOOGLE_MAPS_API_KEY ? new GoogleGeocoder(config.GOOGLE_MAPS_API_KEY) : null);
-const app = await buildApp(config, true, extras);
+const app = await buildApp(config, config.LOG_LEVEL, extras);
+
+// ── Alertas (Fase 6, parte 4) ────────────────────────────────────────────────
+configureAlerts({
+  log: app.log,
+  notifier: config.ALERT_WEBHOOK_URL ? webhookNotifier(config.ALERT_WEBHOOK_URL) : null,
+});
+configureStatus({
+  redis: () => (redis ? redis.status === 'ready' : null),
+  whatsapp: Boolean(wa && config.REDIS_URL),
+  google: Boolean(config.GOOGLE_MAPS_API_KEY),
+  alertWebhook: Boolean(config.ALERT_WEBHOOK_URL),
+});
+if (!config.ALERT_WEBHOOK_URL) {
+  app.log.info('Sin ALERT_WEBHOOK_URL: las alertas solo se ven en el panel (Estado)');
+}
+mongoose.connection.on('disconnected', () =>
+  alerts.raise('mongo', {
+    level: 'critical',
+    title: 'Se perdió la conexión con MongoDB',
+    detail: 'La API reintenta sola. Revise el servidor de la base de datos.',
+  }),
+);
+mongoose.connection.on('reconnected', () => alerts.resolve('mongo'));
+// ioredis reintenta solo y emite "error" en cada intento: se alerta si sigue caído
+redis?.on('error', (err) =>
+  alerts.raise('redis', {
+    level: 'critical',
+    title: 'Redis no responde: el bot de WhatsApp está detenido',
+    detail: `${err.message}. Revise infra/redis (docker compose ps).`,
+    threshold: 3,
+    windowMs: 2 * 60_000,
+  }),
+);
+redis?.on('ready', () => alerts.resolve('redis'));
 if (deps) {
   deps.log = app.log;
   configureNotifier({ sender: deps.sender, log: app.log });
@@ -70,9 +106,18 @@ const offerSweep = setInterval(() => {
   expireOffers().catch((err) => app.log.error({ err }, 'no se pudieron vencer las ofertas'));
 }, 3_000);
 
+// Respaldos (infra/mongo-backup): alerta si el último falló o tiene más de 26 h
+const runBackupCheck = () =>
+  checkBackups().catch((err) => app.log.error({ err }, 'no se pudieron revisar los respaldos'));
+// Al arrancar se espera 10 min: da tiempo a levantar radiotaxi.backup en un despliegue nuevo
+const firstBackupCheck = setTimeout(runBackupCheck, 10 * 60_000);
+const backupCheck = setInterval(runBackupCheck, 30 * 60_000);
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     clearInterval(offerSweep);
+    clearTimeout(firstBackupCheck);
+    clearInterval(backupCheck);
     await app.close();
     await inbound?.close();
     redis?.disconnect();

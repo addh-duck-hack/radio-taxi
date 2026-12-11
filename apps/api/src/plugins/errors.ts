@@ -6,6 +6,8 @@ export class HttpError extends Error {
   constructor(
     public statusCode: number,
     message: string,
+    /** Encabezados extra de la respuesta (ej. Retry-After en un 429). */
+    public headers: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -17,7 +19,7 @@ export default fp(async (app) => {
       return reply.code(400).send({ error: 'Datos inválidos', issues: err.issues });
     }
     if (err instanceof HttpError) {
-      return reply.code(err.statusCode).send({ error: err.message });
+      return reply.code(err.statusCode).headers(err.headers).send({ error: err.message });
     }
     if (err instanceof mongoose.Error.CastError) {
       return reply.code(400).send({ error: `Valor inválido para ${err.path}` });

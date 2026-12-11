@@ -58,9 +58,36 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 
   En el `.env` de RadioTaxi: `REDIS_URL=redis://default:<REDIS_PASSWORD>@redis.duck-hack.cloud:6379/0`.
 
-- Logs: `docker compose logs -f radiotaxi.api`.
+- Logs: `docker compose logs -f radiotaxi.api` (JSON, una línea por evento; rotan a 5 × 10 MB por servicio). `LOG_LEVEL=debug` en `.env` para investigar. Cada respuesta trae `X-Request-Id` para encontrar su línea en el log.
+- Alertas: el admin las ve en el panel → **Estado**. Con `ALERT_WEBHOOK_URL` (webhook entrante de Slack, Discord o Google Chat) también llegan a ese chat.
+- Límite de peticiones: 600 por minuto por IP en `/api/v1`, y 5 intentos fallidos de login por cuenta (20 por IP) cada 15 min; responde 429 con `Retry-After`.
+- Respaldos de MongoDB: ver [Respaldos](#respaldos).
 - Simulador de flota (conductores falsos que mandan GPS y contestan ofertas):
   `docker compose exec radiotaxi.api npm run simulate -- --drivers 5`. Ctrl+C los pone "No disponible"; `-- --remove` los da de baja. Opciones en `apps/api/scripts/simulate-drivers.ts`.
+
+## Respaldos
+
+El contenedor `radiotaxi.backup` (`infra/mongo-backup/`) hace un `mongodump` comprimido al arrancar (si hoy no hay) y luego diario a `BACKUP_HOUR` (hora de la central). Los guarda `BACKUP_KEEP_DAYS` días en el volumen `radiotaxi_backups` y, si hay `BACKUP_REMOTE`, los copia fuera del servidor con rclone (ejemplos de B2 y S3 en `.env.example`). Cada resultado se registra en la colección `backups`: el panel lo muestra en **Estado** y la API alerta si el último falló o tiene más de 26 h.
+
+```bash
+docker compose run --rm radiotaxi.backup now        # respaldo inmediato
+docker compose run --rm radiotaxi.backup list       # los que hay en el servidor
+docker compose logs radiotaxi.backup                # qué pasó en cada uno
+```
+
+Restaurar:
+
+```bash
+# Primero en una base aparte para revisarla, sin tocar la de uso:
+docker compose run --rm radiotaxi.backup restore radiotaxi_2026-12-11_0330.archive.gz radiotaxi_revision
+
+# Reemplazar la base de uso (borra cada colección antes de restaurarla). Detén la API antes:
+docker compose stop radiotaxi.api
+docker compose run --rm radiotaxi.backup restore radiotaxi_2026-12-11_0330.archive.gz
+docker compose start radiotaxi.api
+```
+
+La base es la de `MONGODB_URI`; si la URI no trae `authSource`, se autentica contra esa misma base. Un archivo copiado fuera se baja primero con `docker compose run --rm --entrypoint rclone radiotaxi.backup copy <remoto>:<bucket>/<archivo> /backups`.
 
 ## Comandos
 
@@ -97,6 +124,7 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 | `GET /settings` · `PUT /settings` (tarifas, despacho, zona)      | admin                    |
 | `GET /settings/dispatch` · `PUT /settings/dispatch`              | admin, operadora · admin |
 | `GET /settings/operator-hours` · `PUT` (horario de operadoras)   | admin, operadora · admin |
+| `GET /system/status` · `GET /system/alerts`                      | admin                    |
 | `GET /driver/me`, `POST /driver/me/availability`                 | conductor                |
 | `POST /driver/me/offers/:rideId` (aceptar/rechazar)              | conductor                |
 | `POST /driver/me/rides/:rideId/status` · `/release`              | conductor                |

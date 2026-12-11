@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Enqueue, InboundJob } from '../queue/inbound.js';
 import { parseWebhook } from './payload.js';
 import { isValidSignature } from './signature.js';
+import { alerts } from '../system/alerts.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -50,6 +51,13 @@ export const whatsappWebhook: FastifyPluginAsync<WebhookOptions> = async (app, o
       )
     ) {
       req.log.warn('webhook de WhatsApp con firma inválida');
+      alerts.raise('wa.signature', {
+        level: 'warning',
+        title: 'Llegan avisos de WhatsApp con firma inválida',
+        detail:
+          'Revise WA_APP_SECRET en .env (Meta → App Settings → Basic → App Secret). Si no cambió, alguien está probando el webhook.',
+        threshold: 5,
+      });
       return reply.code(401).send({ error: 'Firma inválida' });
     }
 

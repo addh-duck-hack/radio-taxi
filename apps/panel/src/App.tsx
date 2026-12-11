@@ -11,9 +11,10 @@ import { UsersPage } from './pages/UsersPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SystemPage } from './pages/SystemPage';
 import { AccountPage } from './pages/AccountPage';
 import { useQuery } from '@tanstack/react-query';
-import type { ChatSummary } from '@radiotaxi/shared';
+import type { ChatSummary, SystemAlert } from '@radiotaxi/shared';
 import { api } from './lib/api';
 import { useOperatorSocket } from './lib/socket';
 
@@ -40,11 +41,20 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
     refetchInterval: 60_000,
   });
   const waiting = (chats.data ?? []).filter((c) => c.customer.needsHuman && !c.customer.humanBy);
+  const isAdmin = user.role === 'admin';
+  // Alertas del sistema (WhatsApp, Redis, respaldos): solo el admin, también por Socket.IO
+  const systemAlerts = useQuery({
+    queryKey: ['system', 'alerts'],
+    queryFn: () => api<SystemAlert[]>('/system/alerts'),
+    refetchInterval: 60_000,
+    enabled: isAdmin,
+  });
+  const alertCount = systemAlerts.data?.length ?? 0;
+  const critical = systemAlerts.data?.some((a) => a.level === 'critical');
 
   // El centro de operación (cola + mapa) y los chats usan toda la pantalla
   const path = useLocation().pathname;
   const fullScreen = path.startsWith('/viajes') || path.startsWith('/chats');
-  const isAdmin = user.role === 'admin';
 
   return (
     <div className="layout">
@@ -68,6 +78,19 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
           {isAdmin && <NavLink to="/bot">Bot de WhatsApp</NavLink>}
           {isAdmin && <NavLink to="/usuarios">Usuarios</NavLink>}
           {isAdmin && <NavLink to="/configuracion">Configuración</NavLink>}
+          {isAdmin && (
+            <NavLink to="/estado">
+              Estado
+              {alertCount > 0 && (
+                <span
+                  className={`nav-alert${critical ? '' : ' warning'}`}
+                  title="Alertas del sistema"
+                >
+                  {alertCount}
+                </span>
+              )}
+            </NavLink>
+          )}
         </nav>
         <span className="spacer" />
         <NavLink to="/cuenta" className="muted account-link" title="Mi cuenta: cambiar contraseña">
@@ -89,6 +112,7 @@ function Layout({ user, logout }: { user: { name: string; role: string }; logout
           {isAdmin && <Route path="/bot/*" element={<BotPage />} />}
           {isAdmin && <Route path="/usuarios" element={<UsersPage />} />}
           {isAdmin && <Route path="/configuracion" element={<SettingsPage />} />}
+          {isAdmin && <Route path="/estado" element={<SystemPage />} />}
           <Route path="/cuenta" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/viajes" replace />} />
         </Routes>

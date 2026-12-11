@@ -16,6 +16,14 @@
 # resolver también a contenedores de otros proyectos conectados a esa red.
 name: radiotaxi
 
+# Logs de Docker con rotación (Fase 6, parte 4): sin esto crecen sin límite en el disco.
+# 5 archivos de 10 MB por servicio. Ver: docker compose logs -f radiotaxi.api
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
 services:
   radiotaxi.api:
     build:
@@ -36,6 +44,7 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    logging: *logging
     networks:
       - npm
 
@@ -53,6 +62,7 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    logging: *logging
     networks:
       - npm
 
@@ -70,8 +80,30 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    logging: *logging
     networks:
       - npm
+
+  # Respaldo diario de MongoDB (Fase 6, parte 4): ver infra/mongo-backup/backup.sh y README.
+  # Respaldo inmediato: docker compose run --rm radiotaxi.backup now
+  radiotaxi.backup:
+    build: infra/mongo-backup
+    container_name: radiotaxi.backup
+    env_file: .env
+    environment:
+      TZ: America/Mexico_City
+    volumes:
+      - backups:/backups
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging: *logging
+    networks:
+      - npm
+
+volumes:
+  # Los respaldos quedan en el servidor aunque se borre el contenedor
+  backups:
 
 networks:
   # Red externa de Nginx Proxy Manager (ya existe en el servidor).
