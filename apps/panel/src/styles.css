@@ -1056,6 +1056,10 @@ table.hours input[type='time'] {
   font-size: 12px;
   gap: 2px;
 }
+/* La regla de .card.inline (flex 160px) volvía altos los campos de fecha dentro del label */
+.card.inline.history-filters label input {
+  flex: none;
+}
 .history-table tr.clickable {
   cursor: pointer;
 }
