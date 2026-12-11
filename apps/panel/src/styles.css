@@ -1001,3 +1001,33 @@ table.hours input[type='time'] {
   border-radius: 6px;
   margin: 6px 0 0;
 }
+
+/* ── Usuarios y Mi cuenta ────────────────────────────────────────── */
+.account-link {
+  text-decoration: none;
+}
+.account-link:hover {
+  text-decoration: underline;
+}
+.reset-password {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.account {
+  max-width: 420px;
+}
+.card.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card.stack h3 {
+  margin: 0;
+}
+.card.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

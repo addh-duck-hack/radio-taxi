@@ -74,28 +74,29 @@ En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUB
 
 ## API (`/api/v1`)
 
-| Ruta                                                            | Rol                      |
-| --------------------------------------------------------------- | ------------------------ |
-| `POST /auth/login`, `POST /auth/driver-login`, `GET /auth/me`   | público / con token      |
-| `GET/POST /users`                                               | admin                    |
-| `GET /drivers`, `GET /drivers/:id`                              | admin, operadora         |
-| `POST /drivers`, `PATCH /drivers/:id`                           | admin                    |
-| `GET /vehicles` · `POST`, `PATCH /vehicles/:id`                 | admin, operadora · admin |
-| `GET/POST /shifts`, `POST /shifts/:id/end`                      | admin, operadora         |
-| `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`        | admin                    |
-| `GET /payment-methods` · `PUT /payment-methods`                 | admin, operadora · admin |
-| `GET /rides`, `POST /rides/:id/offer`, `POST /rides/:id/cancel` | admin, operadora         |
-| `POST /rides/:id/dispatch` (búsqueda automática)                | admin, operadora         |
-| `GET /rides/:id/candidates`, `POST /rides/:id/reassign`         | admin, operadora         |
-| `PATCH /rides/:id/place` (corregir recogida o destino)          | admin, operadora         |
-| `POST /rides/phone`, `GET /rides/caller`, `POST /rides/geocode` | admin, operadora         |
-| `GET /chats`, `GET /chats/:customerId`                          | admin, operadora         |
-| `POST /chats/:customerId/messages` · `/take` · `/release`       | admin, operadora         |
-| `GET /settings/dispatch` · `PUT /settings/dispatch`             | admin, operadora · admin |
-| `GET /settings/operator-hours` · `PUT` (horario de operadoras)  | admin, operadora · admin |
-| `GET /driver/me`, `POST /driver/me/availability`                | conductor                |
-| `POST /driver/me/offers/:rideId` (aceptar/rechazar)             | conductor                |
-| `POST /driver/me/rides/:rideId/status` · `/release`             | conductor                |
+| Ruta                                                             | Rol                      |
+| ---------------------------------------------------------------- | ------------------------ |
+| `POST /auth/login`, `POST /auth/driver-login`, `GET /auth/me`    | público / con token      |
+| `GET/POST /users`, `PATCH /users/:id`, `PUT /users/:id/password` | admin                    |
+| `GET /drivers`, `GET /drivers/:id`                               | admin, operadora         |
+| `POST /drivers`, `PATCH /drivers/:id`                            | admin                    |
+| `GET /vehicles` · `POST`, `PATCH /vehicles/:id`                  | admin, operadora · admin |
+| `GET/POST /shifts`, `POST /shifts/:id/end`                       | admin, operadora         |
+| `GET /bot-messages` · `PUT`, `DELETE /bot-messages/:key`         | admin                    |
+| `GET /payment-methods` · `PUT /payment-methods`                  | admin, operadora · admin |
+| `GET /rides`, `POST /rides/:id/offer`, `POST /rides/:id/cancel`  | admin, operadora         |
+| `POST /rides/:id/dispatch` (búsqueda automática)                 | admin, operadora         |
+| `GET /rides/:id/candidates`, `POST /rides/:id/reassign`          | admin, operadora         |
+| `PATCH /rides/:id/place` (corregir recogida o destino)           | admin, operadora         |
+| `POST /rides/phone`, `GET /rides/caller`, `POST /rides/geocode`  | admin, operadora         |
+| `PUT /auth/password` (su propia contraseña)                      | admin, operadora         |
+| `GET /chats`, `GET /chats/:customerId`                           | admin, operadora         |
+| `POST /chats/:customerId/messages` · `/take` · `/release`        | admin, operadora         |
+| `GET /settings/dispatch` · `PUT /settings/dispatch`              | admin, operadora · admin |
+| `GET /settings/operator-hours` · `PUT` (horario de operadoras)   | admin, operadora · admin |
+| `GET /driver/me`, `POST /driver/me/availability`                 | conductor                |
+| `POST /driver/me/offers/:rideId` (aceptar/rechazar)              | conductor                |
+| `POST /driver/me/rides/:rideId/status` · `/release`              | conductor                |
 
 ### Tiempo real (Socket.IO en `/api/socket.io`)
 

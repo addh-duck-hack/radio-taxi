@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { DriverLoginInput, LoginInput } from '@radiotaxi/shared';
+import { DriverLoginInput, LoginInput, OwnPasswordInput } from '@radiotaxi/shared';
 import { Driver, User } from '../models/index.js';
-import { verifySecret } from '../lib/password.js';
+import { hashSecret, verifySecret } from '../lib/password.js';
 import { HttpError } from '../plugins/errors.js';
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
@@ -32,5 +32,19 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const doc = role === 'driver' ? await Driver.findById(sub) : await User.findById(sub);
     if (!doc) throw new HttpError(404, 'Usuario no encontrado');
     return { role, profile: doc.toJSON() };
+  });
+
+  /** Cada usuario del panel cambia su propia contraseña escribiendo la actual. */
+  app.put('/password', { preHandler: app.requireRole('admin', 'operator') }, async (req, reply) => {
+    const { current, password } = OwnPasswordInput.parse(req.body);
+    const user = await User.findById(req.user.sub);
+    if (!user) throw new HttpError(404, 'Usuario no encontrado');
+    // 400 y no 401: el panel cierra la sesión con cualquier 401
+    if (!(await verifySecret(current, user.passwordHash))) {
+      throw new HttpError(400, 'La contraseña actual no es correcta');
+    }
+    user.passwordHash = await hashSecret(password);
+    await user.save();
+    return reply.code(204).send();
   });
 };

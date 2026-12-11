@@ -1,7 +1,7 @@
 import { Server, type Socket } from 'socket.io';
 import type { FastifyInstance } from 'fastify';
 import { DriverLocationInput, LOCATION_EVENT, SOCKET_PATH } from '@radiotaxi/shared';
-import type { TokenPayload } from '../plugins/auth.js';
+import { panelRole, type TokenPayload } from '../plugins/auth.js';
 import { updateDriverLocation } from '../drivers/location.js';
 import { setRealtimeServer } from './emitter.js';
 
@@ -20,11 +20,14 @@ export function attachRealtime(app: FastifyInstance) {
     pingTimeout: 20_000,
   });
 
-  server.use((socket, next) => {
+  server.use(async (socket, next) => {
     const token = (socket.handshake.auth as { token?: unknown }).token;
     try {
       if (typeof token !== 'string') throw new Error('sin token');
-      socket.data.user = app.jwt.verify<TokenPayload>(token);
+      const user = app.jwt.verify<TokenPayload>(token);
+      // Un usuario del panel desactivado no vuelve a conectarse aunque su token siga vigente
+      if (user.role !== 'driver' && !(await panelRole(user.sub))) throw new Error('desactivado');
+      socket.data.user = user;
       next();
     } catch {
       next(new Error('No autenticado'));
@@ -47,7 +50,7 @@ export function attachRealtime(app: FastifyInstance) {
         }
       });
     } else {
-      void socket.join('operators');
+      void socket.join(['operators', `user:${sub}`]);
     }
   });
 

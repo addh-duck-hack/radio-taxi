@@ -18,13 +18,35 @@ export const DriverLoginInput = z.object({
 });
 export type DriverLoginInput = z.infer<typeof DriverLoginInput>;
 
+const password = z
+  .string()
+  .min(8, 'La contraseña debe tener al menos 8 caracteres')
+  .max(100, 'Contraseña demasiado larga');
+
 export const UserCreateInput = z.object({
-  name: z.string().trim().min(1),
-  email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(8),
+  name: z.string().trim().min(1, 'Escriba el nombre').max(80),
+  email: z.string().trim().toLowerCase().email('Correo inválido'),
+  password,
   role: z.enum(USER_ROLES),
 });
 export type UserCreateInput = z.infer<typeof UserCreateInput>;
+
+/** Edición de un usuario del panel por el admin (la contraseña va aparte). */
+export const UserUpdateInput = UserCreateInput.omit({ password: true })
+  .extend({ active: z.boolean() })
+  .partial();
+export type UserUpdateInput = z.infer<typeof UserUpdateInput>;
+
+/** El admin le pone una contraseña nueva a otro usuario (ej. la olvidó). */
+export const UserPasswordInput = z.object({ password });
+export type UserPasswordInput = z.infer<typeof UserPasswordInput>;
+
+/** Cada usuario cambia su propia contraseña: debe escribir la actual. */
+export const OwnPasswordInput = z.object({
+  current: z.string().min(1, 'Escriba su contraseña actual'),
+  password,
+});
+export type OwnPasswordInput = z.infer<typeof OwnPasswordInput>;
 
 export const DriverCreateInput = z.object({
   name: z.string().trim().min(1),

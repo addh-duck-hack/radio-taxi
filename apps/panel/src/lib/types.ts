@@ -5,6 +5,7 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  active: boolean;
 }
 
 export interface Vehicle {
