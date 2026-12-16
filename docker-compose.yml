@@ -7,8 +7,9 @@
 #   taxi-panel.duck-hack.cloud -> radiotaxi.panel : 8080   (incluye la API en /api)
 #   taxi-api.duck-hack.cloud   -> radiotaxi.api   : 3000   (API directa, ej. webhook de WhatsApp)
 #   taxi-conductor.duck-hack.cloud -> radiotaxi.driver : 8080 (app del conductor; incluye la API en /api)
-# En los tres activar "Websockets Support" (Socket.IO) y SSL (la app del conductor exige HTTPS
-# para el GPS y para instalarse).
+#   taxiejecutivopachuca.com   -> radiotaxi.landing : 8080 (página "en construcción"; sin API ni Websockets)
+# En panel, api y conductor activar "Websockets Support" (Socket.IO) y SSL (la app del conductor
+# exige HTTPS para el GPS y para instalarse). En landing solo SSL.
 # Y en .env: PANEL_ORIGIN y PUBLIC_API_URL con esos mismos dominios (https://...).
 #
 # Las claves de servicio llevan el prefijo "radiotaxi." porque Docker las registra
@@ -77,6 +78,21 @@ services:
     depends_on:
       radiotaxi.api:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging: *logging
+    networks:
+      - npm
+
+  radiotaxi.landing:
+    build:
+      context: .
+      dockerfile: apps/landing/Dockerfile
+    container_name: radiotaxi.landing
+    # nginx sin privilegios -> escucha en 8080; página estática, sin API ni Websockets
+    expose:
+      - '8080'
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped

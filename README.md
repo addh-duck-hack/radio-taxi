@@ -8,6 +8,7 @@ Pedidos de taxi por WhatsApp con asignación a la unidad más cercana. La docume
 apps/api        API (Fastify + Mongoose)
 apps/panel      Panel de operadora (React + Vite)
 apps/driver     App del conductor: PWA instalable (React + Vite + vite-plugin-pwa)
+apps/landing    Página estática "en construcción" para el dominio raíz del cliente
 packages/shared Estados del viaje, roles y validaciones (Zod) compartidos
 ```
 
@@ -43,8 +44,9 @@ Los contenedores no publican puertos: se sirven por Nginx Proxy Manager a travé
 | `taxi-panel.duck-hack.cloud`     | `radiotaxi.panel`  | 8080   | nginx con el panel; redirige `/api` a la API (mismo origen) |
 | `taxi-api.duck-hack.cloud`       | `radiotaxi.api`    | 3000   | API directa (Node 22), para el webhook de WhatsApp          |
 | `taxi-conductor.duck-hack.cloud` | `radiotaxi.driver` | 8080   | nginx con la app del conductor; redirige `/api` a la API    |
+| (dominio raíz del cliente)       | `radiotaxi.landing`| 8080   | página estática "en construcción", sin `/api` ni Websockets |
 
-En los tres proxy hosts activar **Websockets Support** (Socket.IO va en `/api/socket.io`) y SSL: la app del conductor necesita HTTPS para el GPS y para instalarse.
+En panel, API y conductor activar **Websockets Support** (Socket.IO va en `/api/socket.io`) y SSL: la app del conductor necesita HTTPS para el GPS y para instalarse. En landing solo activar SSL.
 
 En `.env` del servidor: `PANEL_ORIGIN=https://taxi-panel.duck-hack.cloud` y `PUBLIC_API_URL=https://taxi-api.duck-hack.cloud`.
 
@@ -101,7 +103,7 @@ La base es la de `MONGODB_URI`; si la URI no trae `authSource`, se autentica con
 Guía completa (qué pide el cliente, Meta, Google y la prueba de punta a punta) en el vault: **Puesta en Producción**. En corto:
 
 1. Servidor con Docker, Nginx Proxy Manager y la red `npm`; Redis con `infra/redis`.
-2. Tres dominios del cliente en NPM con SSL y Websockets: `panel.` → `radiotaxi.panel:8080`, `conductor.` → `radiotaxi.driver:8080`, `api.` → `radiotaxi.api:3000`.
+2. Cuatro dominios del cliente en NPM: `panel.`, `conductor.` y `api.` con SSL y Websockets (`panel.` → `radiotaxi.panel:8080`, `conductor.` → `radiotaxi.driver:8080`, `api.` → `radiotaxi.api:3000`); el dominio raíz con solo SSL → `radiotaxi.landing:8080` (página "en construcción").
 3. `.env` con una base **nueva**, un `JWT_SECRET` nuevo, `PANEL_ORIGIN` y `PUBLIC_API_URL` con esos dominios, credenciales de Meta del número real y la key de Google restringida a la IP del servidor nuevo.
 4. `docker compose up -d --build` y `docker compose exec radiotaxi.api npm run seed`. Sin `seed:demo`.
 5. Opcional: traer la configuración del servidor de pruebas (tarifas, despacho, zona, formas de pago, horario y textos del bot). Hay que copiar el respaldo de pruebas al volumen de producción y correr `docker compose run --rm radiotaxi.backup import-config <archivo> <base_de_pruebas>`.

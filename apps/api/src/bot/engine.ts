@@ -58,7 +58,7 @@ const ACTIVE: RideStatus[] = [
 ];
 
 const CANCEL_WORDS = new Set(['cancelar', 'cancela', 'cancelo']);
-const HUMAN_WORDS = new Set(['operador', 'operadora', 'ayuda', 'humano', 'asesor']);
+const HUMAN_WORDS = new Set(['operador', 'operadora', 'ayuda', 'humano', 'asesor', 'soporte']);
 const NO_DESTINATION = new Set(['sin destino', 'no se', 'sin', 'ninguno']);
 const NO_REFERENCES = new Set(['no', 'ninguna', 'ninguno', 'sin referencias', 'n/a', '-']);
 
