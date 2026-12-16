@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DriverMeView, DriverRideStep, DriverStatus } from '@radiotaxi/shared';
 import { ApiError, OfflineError, api } from '../lib/api';
 import { startRinging, stopRinging, unlockAudio } from '../lib/alert';
+import { setAnalyticsUser, trackLogin } from '../lib/analytics';
 import { ago } from '../lib/format';
 import { useGps } from '../lib/gps';
 import { flushPending, pendingActions, sendOrQueue } from '../lib/pending';
@@ -18,6 +19,16 @@ export function Shift({ token, onLogout }: { token: string; onLogout: () => void
   const [pending, setPending] = useState(pendingActions().length);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const identifiedDriverId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = view?.driver.id;
+    if (id && identifiedDriverId.current !== id) {
+      identifiedDriverId.current = id;
+      setAnalyticsUser(id);
+      trackLogin();
+    }
+  }, [view?.driver.id]);
 
   const refresh = useCallback(async () => {
     try {

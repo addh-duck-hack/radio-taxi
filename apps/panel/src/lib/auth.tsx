@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { OperatorModule } from '@radiotaxi/shared';
 import { api, tokenStore } from './api';
+import { clearAnalyticsUser, setAnalyticsUser, trackLogin } from './analytics';
 import type { User } from './types';
 
 interface AuthState {
@@ -23,7 +24,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!tokenStore.get()) return;
     api<{ role: string; profile: User }>('/auth/me')
-      .then((r) => (r.role === 'driver' ? tokenStore.clear() : setUser(r.profile)))
+      .then((r) => {
+        if (r.role === 'driver') return tokenStore.clear();
+        setUser(r.profile);
+        setAnalyticsUser(r.profile.id);
+      })
       .catch(() => tokenStore.clear())
       .finally(() => setLoading(false));
   }, []);
@@ -35,16 +40,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     tokenStore.set(r.token);
     setUser(r.user);
+    setAnalyticsUser(r.user.id);
+    trackLogin(r.user.role);
   };
 
   const logout = () => {
     tokenStore.clear();
     setUser(null);
+    clearAnalyticsUser();
   };
 
   const refresh = useCallback(async () => {
     const r = await api<{ role: string; profile: User }>('/auth/me');
-    if (r.role !== 'driver') setUser(r.profile);
+    if (r.role !== 'driver') {
+      setUser(r.profile);
+      setAnalyticsUser(r.profile.id);
+    }
   }, []);
 
   const can = (module: OperatorModule) =>
