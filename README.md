@@ -44,7 +44,7 @@ Los contenedores no publican puertos: se sirven por Nginx Proxy Manager a travé
 | `taxi-panel.duck-hack.cloud`     | `radiotaxi.panel`  | 8080   | nginx con el panel; redirige `/api` a la API (mismo origen) |
 | `taxi-api.duck-hack.cloud`       | `radiotaxi.api`    | 3000   | API directa (Node 22), para el webhook de WhatsApp          |
 | `taxi-conductor.duck-hack.cloud` | `radiotaxi.driver` | 8080   | nginx con la app del conductor; redirige `/api` a la API    |
-| (dominio raíz del cliente)       | `radiotaxi.landing`| 8080   | página estática "en construcción", sin `/api` ni Websockets |
+| (dominio raíz del cliente)       | `radiotaxi.landing`| 8080   | página estática "en construcción" con `/privacidad` y `/eliminacion-de-datos`, sin `/api` ni Websockets |
 
 En panel, API y conductor activar **Websockets Support** (Socket.IO va en `/api/socket.io`) y SSL: la app del conductor necesita HTTPS para el GPS y para instalarse. En landing solo activar SSL.
 
